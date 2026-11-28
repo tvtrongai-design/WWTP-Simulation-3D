@@ -47,6 +47,7 @@ import {
   ClashScanSummary,
   ProjectedClash,
 } from '../types/clashes';
+import { DESIGN_DAILY_FLOW_M3, evaluateHydraulicLoad } from '../utils/hydraulicLoad';
 
 const COMPACT_CODE_BY_ID: Record<string, string> = {
   AB04: 'AB04',
@@ -239,9 +240,12 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
     const pinHoverZoneRef = useRef<HTMLSpanElement | null>(null);
     const pinHoverElevRef = useRef<HTMLSpanElement | null>(null);
     const t02OverlayRef = useRef<HTMLDivElement | null>(null);
+    const t02CardRef = useRef<HTMLDivElement | null>(null);
     const t02InflowValRef = useRef<HTMLSpanElement | null>(null);
     const t02MiniValRef = useRef<HTMLSpanElement | null>(null);
     const t02OutflowValRef = useRef<HTMLSpanElement | null>(null);
+    const t02DailyValRef = useRef<HTMLSpanElement | null>(null);
+    const t02LoadPctRef = useRef<HTMLSpanElement | null>(null);
     const t02LevelValRef = useRef<HTMLSpanElement | null>(null);
     const t02StatusBadgeRef = useRef<HTMLSpanElement | null>(null);
     const t02SpeedBadgeRef = useRef<HTMLSpanElement | null>(null);
@@ -585,45 +589,60 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
         box.style.opacity = '1';
         box.style.pointerEvents = pickModeActiveRef.current ? 'none' : 'auto';
 
-        const inflowStr = t.inflowM3h.toFixed(2);
-        if (t02InflowValRef.current) t02InflowValRef.current.textContent = inflowStr;
-        if (t02MiniValRef.current) t02MiniValRef.current.textContent = `${inflowStr} m³/h`;
+        const load = evaluateHydraulicLoad(t.simSpeed, t.simPlaying);
+        const pumpFlowStr = load.instantFlowM3h.toFixed(2);
+        const dailyStr = load.projectedDailyFlowM3.toFixed(1);
+        const isOverload = load.level === 'overload';
+        const isEarlyWarn = load.level === 'early-warning';
+
+        if (t02InflowValRef.current) t02InflowValRef.current.textContent = pumpFlowStr;
+        if (t02MiniValRef.current) {
+          t02MiniValRef.current.textContent =
+            isOverload || isEarlyWarn
+              ? `${dailyStr}/${DESIGN_DAILY_FLOW_M3} m³/ng · ${load.loadPercent.toFixed(0)}%`
+              : `${pumpFlowStr} m³/h · ${dailyStr} m³/ng`;
+          t02MiniValRef.current.style.color =
+            isOverload ? '#ef4444' : isEarlyWarn ? '#f59e0b' : '';
+        }
+        if (t02DailyValRef.current) {
+          t02DailyValRef.current.textContent = `${dailyStr} / ${DESIGN_DAILY_FLOW_M3.toFixed(1)} m³/ng`;
+          t02DailyValRef.current.style.color =
+            isOverload ? '#ef4444' : isEarlyWarn ? '#f59e0b' : '';
+        }
+        if (t02LoadPctRef.current) {
+          t02LoadPctRef.current.textContent = `${load.loadPercent.toFixed(0)}%`;
+          t02LoadPctRef.current.style.color = load.accentColor;
+        }
         if (t02OutflowValRef.current) {
-          t02OutflowValRef.current.textContent = `${t.outflowM3h.toFixed(2)} m³/h`;
+          t02OutflowValRef.current.textContent = `${t.inflowM3h.toFixed(2)} m³/h`;
         }
         if (t02LevelValRef.current) {
           t02LevelValRef.current.textContent = `${t.waterLevelM.toFixed(2)}m · ${t.volumeM3.toFixed(1)}m³`;
         }
         if (t02SpeedBadgeRef.current) {
-          t02SpeedBadgeRef.current.textContent = t.simPlaying ? `${t.simSpeed.toFixed(1)}×` : 'Dừng';
+          t02SpeedBadgeRef.current.textContent = t.simPlaying
+            ? `${t.simSpeed.toFixed(2)}× · ${load.vfdFrequencyHz.toFixed(0)}Hz`
+            : 'Dừng';
         }
         if (t02StatusBadgeRef.current) {
-          if (!t.simPlaying) {
-            t02StatusBadgeRef.current.textContent = 'Ngừng nạp';
-            t02StatusBadgeRef.current.style.color = '#94a3b8';
-          } else if (t.accumulating) {
-            t02StatusBadgeRef.current.textContent = 'Đang tích lũy';
-            t02StatusBadgeRef.current.style.color = '#f59e0b';
-          } else {
-            t02StatusBadgeRef.current.textContent = 'Điều tiết giảm';
-            t02StatusBadgeRef.current.style.color = '#38bdf8';
-          }
+          t02StatusBadgeRef.current.textContent = load.statusLabel;
+          t02StatusBadgeRef.current.style.color = load.accentColor;
+        }
+        if (t02CardRef.current) {
+          t02CardRef.current.style.borderColor = isOverload
+            ? '#ef4444'
+            : isEarlyWarn
+              ? '#f59e0b'
+              : '';
         }
         if (t02BarFillRef.current) {
-          const pct = Math.max(0, Math.min(100, (t.inflowM3h / 5.0) * 100));
+          // 0 -> 150% design scale (100% design = 52.8 m³/day sits at 66.7%)
+          const pct = Math.max(0, Math.min(100, (load.loadPercent / 150) * 100));
           t02BarFillRef.current.style.width = `${pct.toFixed(1)}%`;
-          t02BarFillRef.current.style.backgroundColor = !t.simPlaying
-            ? '#64748b'
-            : t.accumulating
-              ? '#f59e0b'
-              : '#0ea5e9';
+          t02BarFillRef.current.style.backgroundColor = load.accentColor;
         }
         if (t02PulseDotRef.current) {
-          t02PulseDotRef.current.style.backgroundColor = !t.simPlaying
-            ? '#64748b'
-            : t.accumulating
-              ? '#f59e0b'
-              : '#22d3ee';
+          t02PulseDotRef.current.style.backgroundColor = load.accentColor;
         }
       },
     });
@@ -1339,7 +1358,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
           />
         </div>
 
-        {/* T02 Equalization Real-Time Wastewater Inflow Overlay (Docked cleanly at Top-Right Corner) */}
+        {/* Real-Time Projected Hydraulic Flow & Design Load Overlay (Docked cleanly at Top-Right Corner) */}
         <div
           ref={t02OverlayRef}
           style={{ opacity: 0, willChange: 'opacity' }}
@@ -1349,13 +1368,14 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
             onSelectEntity('T02');
             controllerRef.current?.focusEntity('T02');
           }}
-          title="Lưu lượng nước thải nạp vào Bể điều hòa T02 (đồng bộ theo simSpeed) — Bấm để xem chi tiết bể"
+          title="Lưu lượng bơm tức thời dự kiến so với công suất thiết kế 52,8 m³/ngày — Bấm để xem chi tiết bể điều hòa T02"
           className={`fixed top-[var(--hud-right-top,72px)] right-4 z-20 flex flex-col items-end transition-opacity duration-200 ${
             pickModeActive ? 'pointer-events-none!' : 'cursor-pointer'
           }`}
         >
           {t02Minimized ? (
             <div
+              ref={t02CardRef}
               className={`flex items-center gap-1.5 px-2 py-1 rounded border shadow-sm backdrop-blur-xs whitespace-nowrap ${
                 isDark
                   ? 'bg-[#0f172a]/92 border-slate-700 text-slate-100 hover:border-sky-400'
@@ -1363,12 +1383,12 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
               }`}
             >
               <span ref={t02PulseDotRef} className="w-1.5 h-1.5 rounded-full shrink-0" />
-              <span className="font-mono text-[10px] font-bold tracking-tight">T02</span>
+              <span className="font-mono text-[10px] font-bold tracking-tight">Q</span>
               <span
                 ref={t02MiniValRef}
                 className="font-mono text-[10px] font-semibold tabular-nums text-sky-600 dark:text-sky-300"
               >
-                3.41 m³/h
+                2.20 m³/h · 52.8 m³/ng
               </span>
               <button
                 type="button"
@@ -1376,7 +1396,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                   e.stopPropagation();
                   setT02Minimized(false);
                 }}
-                title="Mở rộng bảng lưu lượng T02"
+                title="Mở rộng bảng giám sát lưu lượng & cảnh báo vượt tải"
                 className="ml-0.5 px-1 text-[10px] font-mono rounded hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
               >
                 +
@@ -1384,7 +1404,8 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
             </div>
           ) : (
             <div
-              className={`w-[196px] rounded-md border px-2.5 py-1.5 shadow-md backdrop-blur-xs transition-colors ${
+              ref={t02CardRef}
+              className={`w-[228px] rounded-md border px-2.5 py-2 shadow-md backdrop-blur-xs transition-colors ${
                 isDark
                   ? 'bg-[#0f172a]/92 border-slate-700/95 text-slate-100 hover:border-sky-500'
                   : 'bg-white/94 border-slate-300/95 text-slate-900 hover:border-sky-600'
@@ -1394,7 +1415,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span ref={t02PulseDotRef} className="w-1.5 h-1.5 rounded-full shrink-0" />
                   <span className="text-[10px] font-bold tracking-wide uppercase truncate text-slate-700 dark:text-slate-200">
-                    T02 · NẠP ĐIỀU HÒA
+                    LƯU LƯỢNG BƠM · T02
                   </span>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -1404,7 +1425,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                       isDark ? 'bg-slate-800 text-sky-300' : 'bg-slate-100 text-sky-700'
                     }`}
                   >
-                    1.0×
+                    1.00× · 50Hz
                   </span>
                   <button
                     type="button"
@@ -1412,7 +1433,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                       e.stopPropagation();
                       setT02Minimized(true);
                     }}
-                    title="Thu gọn bảng lưu lượng T02"
+                    title="Thu gọn bảng lưu lượng"
                     className="px-1 text-[10px] leading-none font-mono rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer"
                   >
                     −
@@ -1426,7 +1447,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                     ref={t02InflowValRef}
                     className="font-mono text-base font-bold tabular-nums leading-none text-slate-900 dark:text-white"
                   >
-                    3.41
+                    2.20
                   </span>
                   <span className="font-mono text-[10px] font-medium text-slate-500 dark:text-slate-400">
                     m³/h
@@ -1436,33 +1457,45 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                   ref={t02StatusBadgeRef}
                   className="text-[10px] font-semibold whitespace-nowrap"
                 >
-                  Đang tích lũy
+                  Đạt tải thiết kế
                 </span>
               </div>
 
-              {/* Inflow gauge bar (0 -> 5.0 m3/h) with 2.20 m3/h steady WP02 outflow tick */}
+              <div className="mt-1 flex items-center justify-between gap-1.5 text-[10px] font-mono tabular-nums">
+                <span
+                  ref={t02DailyValRef}
+                  className="font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  52.8 / {DESIGN_DAILY_FLOW_M3.toFixed(1)} m³/ng
+                </span>
+                <span ref={t02LoadPctRef} className="font-bold">
+                  100%
+                </span>
+              </div>
+
+              {/* Projected load gauge (0 -> 150% of 52.8 m³/day) with 100% design capacity tick at 66.7% */}
               <div
-                className={`relative mt-1.5 h-1.5 w-full rounded-xs overflow-hidden ${
+                className={`relative mt-1 h-1.5 w-full rounded-xs overflow-hidden ${
                   isDark ? 'bg-slate-800' : 'bg-slate-200'
                 }`}
               >
                 <div
                   ref={t02BarFillRef}
                   className="h-full transition-[width] duration-75"
-                  style={{ width: '68%', backgroundColor: '#f59e0b' }}
+                  style={{ width: '66.7%', backgroundColor: '#0ea5e9' }}
                 />
                 <div
-                  title="Ngưỡng xả điều tiết WP02: 2.20 m³/h"
-                  className="absolute top-0 bottom-0 w-0.5 bg-slate-950/75 dark:bg-white/85"
-                  style={{ left: '44%' }}
+                  title={`Ngưỡng thiết kế 100%: ${DESIGN_DAILY_FLOW_M3.toFixed(1)} m³/ngày (2,20 m³/h)`}
+                  className="absolute top-0 bottom-0 w-0.5 bg-slate-950/80 dark:bg-white/90"
+                  style={{ left: '66.67%' }}
                 />
               </div>
 
               <div className="mt-1 flex items-center justify-between gap-2 text-[9px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                 <span>
-                  Xả:{' '}
+                  Nạp T02:{' '}
                   <span ref={t02OutflowValRef} className="text-slate-700 dark:text-slate-300">
-                    2.20 m³/h
+                    3.41 m³/h
                   </span>
                 </span>
                 <span ref={t02LevelValRef} className="text-slate-700 dark:text-slate-300">

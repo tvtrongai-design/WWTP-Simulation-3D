@@ -18,6 +18,7 @@ import {
   formatSignedElevationDelta,
 } from '../types/measurements';
 import { TechnicalReportExportParams, uint8ArrayToBase64 } from './htmlExporter';
+import { appendElectricalDrawingsToPdf } from './electricalPdfExporter';
 
 interface JsPDFWithAutoTable extends jsPDF {
   lastAutoTable?: {
@@ -1045,41 +1046,52 @@ export async function exportTechnicalReportPdf(
   });
 
   // =========================================================================
-  // RUNNING HEADER (PAGES 2+) & FOOTER (ALL PAGES)
+  // SECTION 08 (A4 LANDSCAPE): ELECTRICAL SINGLE-LINE DIAGRAM & PLC DRAWINGS
+  // =========================================================================
+  await appendElectricalDrawingsToPdf(doc, fontFamily, false);
+
+  // =========================================================================
+  // RUNNING HEADER (PORTRAIT PAGES 2+) & FOOTER (ALL PAGES, PORTRAIT + LANDSCAPE)
   // =========================================================================
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);
+    const pw = doc.internal.pageSize.getWidth();
+    const ph = doc.internal.pageSize.getHeight();
+    const isLandscape = pw > ph;
+    const pageMarginX = isLandscape ? 10 : marginX;
 
-    if (p > 1) {
+    if (p > 1 && !isLandscape) {
       setFont('bold', 7.2, COLOR_SLATE);
       doc.text(
         `HTXLNT Sinh Hoạt 52,8 m³/ngày · ${PROJECT_INFO.drawingCode}`,
-        marginX,
+        pageMarginX,
         9.5
       );
       setFont('normal', 7.0, COLOR_MUTED);
-      doc.text('Báo Cáo Kỹ Thuật & Thống Kê Đo 3D', pageWidth - marginX, 9.5, { align: 'right' });
+      doc.text('Báo Cáo Kỹ Thuật & Bộ Bản Vẽ Sơ Đồ 1 Sợi', pw - pageMarginX, 9.5, {
+        align: 'right',
+      });
 
       doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
       doc.setLineWidth(0.2);
-      doc.line(marginX, 11.4, pageWidth - marginX, 11.4);
+      doc.line(pageMarginX, 11.4, pw - pageMarginX, 11.4);
     }
 
     // Bottom footer rule & pagination
-    const footerY = pageHeight - 8.5;
+    const footerY = isLandscape ? ph - 5.5 : ph - 8.5;
     doc.setDrawColor(COLOR_BORDER[0], COLOR_BORDER[1], COLOR_BORDER[2]);
     doc.setLineWidth(0.2);
-    doc.line(marginX, footerY - 3.6, pageWidth - marginX, footerY - 3.6);
+    doc.line(pageMarginX, footerY - 3.2, pw - pageMarginX, footerY - 3.2);
 
     setFont('normal', 6.8, COLOR_MUTED);
     doc.text(
       `${PROJECT_INFO.contractor} · ${PROJECT_INFO.projectName} · Xuất lúc ${exportedAtLabel}`,
-      marginX,
+      pageMarginX,
       footerY
     );
     setFont('bold', 7.0, COLOR_SLATE);
-    doc.text(`Trang ${p} / ${totalPages}`, pageWidth - marginX, footerY, { align: 'right' });
+    doc.text(`Trang ${p} / ${totalPages}`, pw - pageMarginX, footerY, { align: 'right' });
   }
 
   // Ensure any color helper reference stays clean

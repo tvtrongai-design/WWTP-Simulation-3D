@@ -538,7 +538,7 @@ export const EQUIPMENT_ITEMS: EquipmentSpec[] = [
     powerKw: '380V/3P/50Hz · Tổng tải 190,13 kWh/ngày',
     specs: 'Cáp nguồn 380V đi trục khô Tây → chạy dọc vách mương sát mặt cụm bể XLNT (hạn chế giao cắt đường ống nước/khí)',
     summary:
-      'Tích hợp biến tần, rơ-le bảo vệ mất pha/quá tải, đồng hồ đếm điện năng EM và chế độ chạy Auto/Man cho toàn bộ 15 nhóm thiết bị trạm xử lý. Ống luồn cáp 380V xuống trục khô góc Tây-Nam rồi đi sát mặt bể xử lý nước thải trong mương kỹ thuật, chia nhánh trực tiếp vào lỗ chờ thành bể để triệt tiêu giao cắt với các tuyến ống nước/khí/hóa chất.',
+      'Tích hợp PLC S7-1200 + HMI 7", khởi động trực tiếp DOL 100% (không dùng biến tần), rơ-le bảo vệ mất pha/quá tải, đồng hồ đếm điện năng EM và chế độ chạy Auto/Man luân phiên cho toàn bộ 15 nhóm thiết bị. Lưu lượng bơm được khống chế bằng đường ống nhánh bypass cân chỉnh khi T&C. Ống luồn cáp 380V đi trục khô qua mương kỹ thuật chia nhánh âm sàn nắp bể.',
     anchorPos: [-5.15, 1.5, -5.8],
     cameraPos: [-2.2, 2.0, -3.5],
     cameraTarget: [-5.15, 1.1, -5.8],
@@ -826,7 +826,7 @@ export const PIPE_ITEMS: PipeSpec[] = [
     diameter: 'PVC D60 (đẩy) + PVC D114 (tràn sự cố có lược rác 8mm)',
     routeFromTo: 'Bơm WP02-A/B (Bể điều hòa T02) → Bể thiếu khí Anoxic T03',
     elevationZone: 'Nội bộ vách T02/T03 (cốt -0,45m & tràn -0,72m)',
-    flowSpec: 'Q_tb = 2,20 m³/h (24/24h, biến tần ổn định tải sinh học)',
+    flowSpec: 'Q_tb = 2,20 m³/h (24/24h, khởi động DOL — khống chế lưu lượng bằng van bypass khi T&C)',
     summary:
       'Cấp lưu lượng đều đặn từ bể điều hòa T02 sang bể Anoxic T03 nhằm ổn định tải hữu cơ cho cụm sinh học MBBR, kèm ống tràn sự cố D114 gắn lược chắn giá thể 8mm.',
     cameraPos: [4.8, 2.2, -4.6],

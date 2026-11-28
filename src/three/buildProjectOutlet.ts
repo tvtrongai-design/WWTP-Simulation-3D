@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ThemeMode } from '../data/wwtpData';
 import { MaterialLibrary } from './materials';
+import { buildSmoothPipeGeometry } from './pipeGeometry';
 
 export interface ProjectOutletResult {
   structureGroup: THREE.Group;
@@ -679,12 +680,15 @@ export function buildProjectOutlet(mats: MaterialLibrary): ProjectOutletResult {
     radius: number,
     mat: THREE.Material
   ) => {
-    const vecs = buildOrthogonalVecs(points, Math.max(0.055, radius * 1.8));
-    const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.06);
-    const segs = Math.max(20, vecs.length * 8);
-    const geo = trackGeo(new THREE.TubeGeometry(curve, segs, radius, 12, false));
+    const { geometry, curve } = buildSmoothPipeGeometry(points, radius, {
+      addBendFittings: true,
+      bendRadiusFactor: 2.0,
+    });
+    const geo = trackGeo(geometry);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
+    mesh.userData.pipePath = curve;
+    mesh.userData.pipeRadius = radius;
     pipingGroup.add(mesh);
     return curve;
   };

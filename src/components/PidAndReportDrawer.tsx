@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, FileCode2, FileDown, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, FileCode2, FileDown, FileSpreadsheet, X } from 'lucide-react';
 import {
   CHEMICAL_TABLE,
   POWER_TABLE,
@@ -8,8 +8,15 @@ import {
   ThemeMode,
   WATER_QUALITY_TABLE,
 } from '../data/wwtpData';
+import { BOQ_ITEMS } from '../data/boqAndProcessData';
+import { exportBoqExcelXlsx } from '../utils/boqExcelExporter';
+import { PidDiagramSvg } from './PidDiagramSvg';
+import { OperationalAnalysisPanel } from './OperationalAnalysisPanel';
+import { BoqPanel } from './BoqPanel';
+import { ProcessCalculationPanel } from './ProcessCalculationPanel';
+import { PlcControlDiagramPanel } from './PlcControlDiagramPanel';
 
-type DrawerTab = 'pid' | 'qcvn' | 'opex';
+type DrawerTab = 'pid-svg' | 'plc' | 'process-calc' | 'boq' | 'pid' | 'qcvn' | 'ops' | 'opex';
 
 interface PidAndReportDrawerProps {
   open: boolean;
@@ -123,19 +130,19 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
   onExportReportPdf,
   exportingPdf = false,
 }) => {
-  const [tab, setTab] = useState<DrawerTab>('pid');
+  const [tab, setTab] = useState<DrawerTab>('pid-svg');
   if (!open) return null;
 
   const isDark = theme === 'dark-studio';
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 sm:p-6 bg-slate-950/60"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-slate-950/60"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-5xl max-h-[88vh] flex flex-col border rounded-lg shadow-2xl overflow-hidden ${
+        className={`w-full max-w-6xl max-h-[90vh] flex flex-col border rounded-lg shadow-2xl overflow-hidden ${
           isDark
             ? 'bg-[#0f172a] border-slate-700 text-slate-100'
             : 'bg-white border-slate-300 text-slate-900'
@@ -143,15 +150,15 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
       >
         {/* Top Modal Header */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-4 px-5 py-3.5 border-b ${
+          className={`shrink-0 flex items-center justify-between gap-4 px-5 py-3 border-b ${
             isDark ? 'border-slate-800' : 'border-slate-200'
           }`}
         >
-          <div>
-            <h2 className="text-base font-semibold tracking-tight">
-              Hồ Sơ Kỹ Thuật & Đối Chiếu Sơ Đồ P&ID — {PROJECT_INFO.drawingCode}
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm sm:text-base font-semibold tracking-tight truncate">
+              Hồ Sơ Kỹ Thuật &amp; Đối Chiếu Sơ Đồ P&amp;ID — {PROJECT_INFO.drawingCode}
             </h2>
-            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span>{PROJECT_INFO.projectName}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">{PROJECT_INFO.peakCapacity}</span>
@@ -160,17 +167,28 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="shrink-0 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void exportBoqExcelXlsx(BOQ_ITEMS);
+              }}
+              title="Xuất bảng tổng hợp khối lượng thiết bị, đường ống và phụ kiện ra file Excel (.xlsx) khổ giấy A4 nằm ngang, fit 1 trang"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-emerald-600 text-white hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Xuất BOQ (.xlsx)</span>
+            </button>
             {onExportReportPdf && (
               <button
                 type="button"
                 onClick={onExportReportPdf}
                 disabled={exportingPdf}
-                title="Xuất trực tiếp hồ sơ kỹ thuật, ảnh 3D, QCVN 14 và thống kê kết quả đo sang file PDF"
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-700 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                title="Xuất trực tiếp hồ sơ kỹ thuật, ảnh 3D, QCVN 14, thống kê đo 3D và trọn bộ bản vẽ Sơ đồ 1 sợi & đấu nối PLC (A4 ngang) sang file PDF"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <FileDown className="w-3.5 h-3.5" />
-                <span>{exportingPdf ? 'Đang tạo PDF...' : 'Xuất báo cáo PDF'}</span>
+                <span>{exportingPdf ? 'Đang tạo PDF...' : 'Xuất PDF'}</span>
               </button>
             )}
             {onExportReportHtml && (
@@ -178,7 +196,7 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
                 type="button"
                 onClick={onExportReportHtml}
                 title="Xuất toàn bộ hồ sơ kỹ thuật, P&ID, QCVN 14 và phép đo thành file HTML độc lập"
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isDark
                     ? 'border-sky-500/60 bg-sky-950/60 text-sky-200 hover:bg-sky-900'
                     : 'border-sky-600/40 bg-sky-50 text-sky-800 hover:bg-sky-100'
@@ -191,7 +209,8 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className={`p-1.5 rounded transition-colors cursor-pointer ${
+              aria-label="Đóng cửa sổ hồ sơ kỹ thuật"
+              className={`p-1.5 rounded transition-colors shrink-0 cursor-pointer ${
                 isDark
                   ? 'text-slate-400 hover:bg-slate-800 hover:text-white'
                   : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
@@ -202,40 +221,88 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <div
-          className={`flex items-center gap-1 px-5 py-2 border-b ${
+        {/* Navigation Tabs — clean wrapping layout, zero horizontal scrollbar overlap */}
+        <nav
+          aria-label="Danh mục hồ sơ kỹ thuật"
+          className={`shrink-0 flex flex-wrap items-center gap-1.5 px-5 py-2.5 border-b ${
             isDark ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200 bg-slate-50'
           }`}
         >
           {(
             [
-              { id: 'pid', label: 'Sơ đồ P&ID & Bậc thang WL' },
-              { id: 'qcvn', label: 'Hiệu suất QCVN 14:2025 (Cột A)' },
-              { id: 'opex', label: 'Điện năng & Chi phí hóa chất' },
+              { id: 'pid-svg', label: 'Sơ đồ P&ID' },
+              { id: 'plc', label: 'Bản vẽ 1 sợi & PLC' },
+              { id: 'process-calc', label: 'Thẩm tra & Thuyết minh' },
+              { id: 'boq', label: 'Bảng khối lượng (BOQ)' },
+              { id: 'pid', label: 'Dây chuyền & WL' },
+              { id: 'qcvn', label: 'QCVN 14:2025' },
+              { id: 'ops', label: 'Phân tích vận hành' },
+              { id: 'opex', label: 'Điện & Hóa chất' },
             ] as { id: DrawerTab; label: string }[]
           ).map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 tab === t.id
                   ? isDark
                     ? 'bg-sky-600 text-white'
                     : 'bg-slate-900 text-white'
                   : isDark
-                    ? 'text-slate-300 hover:text-white'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
               }`}
             >
               {t.label}
             </button>
           ))}
-        </div>
+        </nav>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto tech-scroll p-5 space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto tech-scroll p-5 space-y-6">
+          {tab === 'pid-svg' && (
+            <PidDiagramSvg
+              theme={theme}
+              selectedId={selectedId}
+              onSelectEntity={(id) => {
+                onJumpToEntity(id);
+                onClose();
+              }}
+            />
+          )}
+
+          {tab === 'plc' && (
+            <PlcControlDiagramPanel
+              theme={theme}
+              onOpenPid={() => setTab('pid-svg')}
+              onSelectEntity={(id) => {
+                onJumpToEntity(id);
+                onClose();
+              }}
+            />
+          )}
+
+          {tab === 'process-calc' && (
+            <ProcessCalculationPanel
+              theme={theme}
+              onSelectEntity={(id) => {
+                onJumpToEntity(id);
+                onClose();
+              }}
+            />
+          )}
+
+          {tab === 'boq' && (
+            <BoqPanel
+              theme={theme}
+              onSelectEntity={(id) => {
+                onJumpToEntity(id);
+                onClose();
+              }}
+            />
+          )}
+
           {tab === 'pid' && (
             <>
               <div>
@@ -441,6 +508,17 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
                 </table>
               </div>
             </div>
+          )}
+
+          {tab === 'ops' && (
+            <OperationalAnalysisPanel
+              theme={theme}
+              onOpenProcessCalc={() => setTab('process-calc')}
+              onSelectEntity={(id) => {
+                onJumpToEntity(id);
+                onClose();
+              }}
+            />
           )}
 
           {tab === 'opex' && (

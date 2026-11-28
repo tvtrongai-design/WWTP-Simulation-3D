@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ThemeMode } from '../data/wwtpData';
 import { MaterialLibrary } from './materials';
+import { buildSmoothPipeGeometry } from './pipeGeometry';
 
 export interface ProjectInletResult {
   structureGroup: THREE.Group;
@@ -634,12 +635,15 @@ export function buildProjectInlet(mats: MaterialLibrary): ProjectInletResult {
     radius: number,
     mat: THREE.Material
   ) => {
-    const vecs = buildOrthogonalVecs(points, Math.max(0.055, radius * 1.6));
-    const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.06);
-    const segs = Math.max(18, vecs.length * 8);
-    const geo = trackGeo(new THREE.TubeGeometry(curve, segs, radius, 12, false));
+    const { geometry, curve } = buildSmoothPipeGeometry(points, radius, {
+      addBendFittings: true,
+      bendRadiusFactor: 2.0,
+    });
+    const geo = trackGeo(geometry);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
+    mesh.userData.pipePath = curve;
+    mesh.userData.pipeRadius = radius;
     pipingGroup.add(mesh);
     return curve;
   };
@@ -755,18 +759,81 @@ export function buildProjectInlet(mats: MaterialLibrary): ProjectInletResult {
   addFlangedCoupling(-8.96, -1.12, 2.75, 0.056, 'x');
   addFlangedCoupling(-8.25, -1.18, 2.2, 0.056, 'z');
 
-  // Pipe wall clamp brackets tying vertical stacks cleanly to Project Building columns
-  const bracketGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.04, 0.18));
-  [0.95, 1.85].forEach((by) => {
-    [1.05, 1.65].forEach((bz) => {
-      const b = new THREE.Mesh(bracketGeo, mats.inox304);
-      b.position.set(-10.49, by, bz);
-      pipingGroup.add(b);
+  // Standard EPDM-lined Inox 304 split wall pipe clamps tying vertical stacks to Project Building facade (X = -10.50)
+  const addBuildingStackWallClamp = (px: number, py: number, pz: number, pipeR: number) => {
+    const g = new THREE.Group();
+    g.position.set(px, py, pz);
+
+    // EPDM anti-vibration rubber cushion sleeve
+    const epdm = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(pipeR + 0.004, pipeR + 0.004, 0.048, 20)),
+      rubberSleeveMat
+    );
+    g.add(epdm);
+
+    // Inox 304 two-piece split clamp strap
+    const strap = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(pipeR + 0.010, pipeR + 0.010, 0.034, 20)),
+      mats.inox304
+    );
+    g.add(strap);
+
+    // Twin bolted clamping ear lugs on +Z and -Z sides
+    const earGeo = trackGeo(new THREE.BoxGeometry(0.022, 0.032, 0.026));
+    const earBoltGeo = trackGeo(new THREE.CylinderGeometry(0.005, 0.005, 0.032, 6));
+    earBoltGeo.rotateZ(Math.PI / 2);
+    [-1, 1].forEach((side) => {
+      const earZ = side * (pipeR + 0.019);
+      const ear = new THREE.Mesh(earGeo, mats.inox304);
+      ear.position.set(0, 0, earZ);
+      g.add(ear);
+
+      const bolt = new THREE.Mesh(earBoltGeo, mats.castIronPump);
+      bolt.position.set(0, 0, earZ + side * 0.002);
+      g.add(bolt);
     });
+
+    // Wall anchor plate flush on East building facade (X = -10.50) + standoff stud outside pipe radius
+    const wallLocalX = -10.5 - px; // negative (-0.08)
+    const clampBackX = -(pipeR + 0.009);
+    const studLen = clampBackX - wallLocalX;
+    if (studLen > 0.005) {
+      const stud = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.009, 0.009, studLen, 10)),
+        mats.inox304
+      );
+      stud.rotation.z = Math.PI / 2;
+      stud.position.set(wallLocalX + studLen / 2, 0, 0);
+      g.add(stud);
+    }
+
+    const plateD = Math.max(0.18, pipeR * 2 + 0.085);
+    const plate = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.01, 0.088, plateD)),
+      mats.inox304
+    );
+    plate.position.set(wallLocalX - 0.001, 0, 0);
+    g.add(plate);
+
+    // 4 expansion anchor bolts outside pipe diameter
+    const anchorBoltGeo = trackGeo(new THREE.CylinderGeometry(0.0055, 0.0055, 0.018, 6));
+    anchorBoltGeo.rotateZ(Math.PI / 2);
+    [-0.028, 0.028].forEach((dy) => {
+      [-plateD / 2 + 0.018, plateD / 2 - 0.018].forEach((dz) => {
+        const ab = new THREE.Mesh(anchorBoltGeo, mats.castIronPump);
+        ab.position.set(wallLocalX + 0.005, dy, dz);
+        g.add(ab);
+      });
+    });
+
+    pipingGroup.add(g);
+  };
+
+  [0.95, 1.85].forEach((by) => {
+    addBuildingStackWallClamp(-10.42, by, 1.05, 0.056);
+    addBuildingStackWallClamp(-10.42, by, 1.65, 0.076);
   });
-  const kb = new THREE.Mesh(bracketGeo, mats.inox304);
-  kb.position.set(-10.49, 0.95, 2.75);
-  pipingGroup.add(kb);
+  addBuildingStackWallClamp(-10.42, 0.95, 2.75, 0.056);
 
   // =========================================================================
   // 5. LIVE WASTEWATER POOL & RIPPLES INSIDE HG-01 & GREASE TRAP

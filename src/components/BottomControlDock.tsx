@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -37,6 +38,11 @@ import {
   MeasureUnit,
   formatDistanceValue,
 } from '../types/measurements';
+import {
+  DESIGN_DAILY_FLOW_M3,
+  T05_SOR_LIMIT_M3_M2H,
+  evaluateHydraulicLoad,
+} from '../utils/hydraulicLoad';
 
 type DockTab = 'camera' | 'layers' | 'simulation' | 'annotations' | 'measure';
 type AnnotationFilter = 'all' | 'open' | 'issue' | 'maintenance' | 'check' | 'resolved';
@@ -673,53 +679,187 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                   </button>
 
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    Tốc độ dòng:
+                    Tốc độ bơm:
                   </span>
                   <div className={`flex items-center gap-0.5 p-0.5 rounded border ${subSurfaceCls}`}>
-                    {[0.5, 1.0, 1.8, 2.5].map((spd) => (
-                      <button
-                        key={spd}
-                        type="button"
-                        onClick={() => onChangeSimSpeed(spd)}
-                        className={`px-2 py-0.5 font-mono text-xs tabular-nums rounded transition-colors cursor-pointer ${
-                          Math.abs(simSpeed - spd) < 0.05
-                            ? 'bg-sky-600 text-white'
-                            : isDark
-                              ? 'text-slate-300 hover:text-white'
-                              : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {spd.toFixed(1)}×
-                      </button>
-                    ))}
+                    {[0.5, 0.85, 1.0, 1.15, 1.5, 2.0].map((spd) => {
+                      const isOverPreset = spd > 1.005;
+                      const isSelected = Math.abs(simSpeed - spd) < 0.03;
+                      return (
+                        <button
+                          key={spd}
+                          type="button"
+                          onClick={() => onChangeSimSpeed(spd)}
+                          title={`Đặt tốc độ bơm ${spd.toFixed(2)}× (${(spd * 50).toFixed(0)} Hz · ${(2.2 * spd * 24).toFixed(1)} m³/ngày)`}
+                          className={`px-1.5 py-0.5 font-mono text-[11px] tabular-nums rounded transition-colors cursor-pointer ${
+                            isSelected
+                              ? isOverPreset
+                                ? spd > 1.15
+                                  ? 'bg-red-600 text-white'
+                                  : 'bg-amber-500 text-slate-950 font-bold'
+                                : 'bg-sky-600 text-white'
+                              : isOverPreset
+                                ? isDark
+                                  ? 'text-amber-300 hover:text-amber-200'
+                                  : 'text-amber-700 hover:text-amber-900'
+                                : isDark
+                                  ? 'text-slate-300 hover:text-white'
+                                  : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {spd.toFixed(spd % 0.5 === 0 ? 1 : 2)}×
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-1 min-w-[140px] max-w-[210px]">
+                <div className="flex items-center gap-2 flex-1 min-w-[155px] max-w-[235px]">
                   <input
                     type="range"
-                    min={2}
-                    max={30}
-                    step={1}
-                    aria-label="Điều chỉnh tốc độ dòng chảy mô phỏng simSpeed"
-                    value={Math.round(simSpeed * 10)}
-                    onChange={(e) => onChangeSimSpeed(Number(e.target.value) / 10)}
+                    min={20}
+                    max={300}
+                    step={5}
+                    aria-label="Điều chỉnh tốc độ bơm thực tế (tần số biến tần)"
+                    value={Math.round(simSpeed * 100)}
+                    onChange={(e) => onChangeSimSpeed(Number(e.target.value) / 100)}
                     className={`tech-slider flex-1 ${isDark ? 'bg-slate-700' : 'bg-slate-200'}`}
                   />
-                  <span className="font-mono text-xs font-semibold tabular-nums w-9 text-right text-sky-600 dark:text-sky-400">
-                    {simSpeed.toFixed(1)}×
+                  <span className="font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap text-right text-sky-600 dark:text-sky-400">
+                    {simSpeed.toFixed(2)}× · {(simSpeed * 50).toFixed(0)}Hz
                   </span>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                <span>
-                  {aerationBoost
-                    ? '1.400 hạt dòng chảy liên bể T02→T05 · 6.000 bọt khí 3× · 360 giá thể MBBR'
-                    : '1.400 hạt dòng chảy liên bể T02→T03→T04→T05→T07A · 2.750+ bọt khí · 360 giá thể'}
-                </span>
-                <span>Tốc độ dòng: {simSpeed.toFixed(1)}× (Q = {(2.2 * simSpeed).toFixed(1)} m³/h)</span>
-              </div>
+              {/* Projected Instantaneous/Daily Flow & Early Overload Monitor vs Design 52.8 m³/day */}
+              {(() => {
+                const load = evaluateHydraulicLoad(simSpeed, simPlaying);
+                const isOver = load.level === 'overload';
+                const isEarly = load.level === 'early-warning';
+                const gaugeWidthPct = Math.max(0, Math.min(100, (load.loadPercent / 150) * 100));
+                const cardCls = isOver
+                  ? isDark
+                    ? 'bg-red-950/40 border-red-500/75 text-red-100'
+                    : 'bg-red-50/90 border-red-400 text-red-950'
+                  : isEarly
+                    ? isDark
+                      ? 'bg-amber-950/35 border-amber-500/75 text-amber-100'
+                      : 'bg-amber-50/90 border-amber-400 text-amber-950'
+                    : isDark
+                      ? 'bg-slate-900/70 border-slate-800 text-slate-200'
+                      : 'bg-slate-50/90 border-slate-200 text-slate-800';
+                return (
+                  <div className={`rounded-md border px-2.5 py-2 transition-colors ${cardCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 font-semibold">
+                          {(isOver || isEarly) && (
+                            <AlertTriangle
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isOver ? 'text-red-500' : 'text-amber-500'
+                              }`}
+                            />
+                          )}
+                          <span>Q tức thời:</span>
+                          <strong className="text-xs">{load.instantFlowM3h.toFixed(2)} m³/h</strong>
+                        </span>
+
+                        <span>
+                          Dự kiến 24h:{' '}
+                          <strong
+                            style={{ color: isOver || isEarly ? load.accentColor : undefined }}
+                          >
+                            {load.projectedDailyFlowM3.toFixed(1)}
+                          </strong>
+                          /{DESIGN_DAILY_FLOW_M3.toFixed(1)} m³/ngày ({load.loadPercent.toFixed(0)}%)
+                        </span>
+
+                        <span className="text-slate-500 dark:text-slate-400">
+                          HRT sinh học:{' '}
+                          <strong className="text-slate-700 dark:text-slate-200">
+                            {load.bioHrtHours !== null ? `${load.bioHrtHours.toFixed(1)}h` : '—'}
+                          </strong>
+                        </span>
+
+                        <span className="text-slate-500 dark:text-slate-400">
+                          Tải lắng T05:{' '}
+                          <strong
+                            className={
+                              load.clarifierWashoutRisk
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-slate-700 dark:text-slate-200'
+                            }
+                          >
+                            {load.clarifierSorM3m2h.toFixed(2)}/{T05_SOR_LIMIT_M3_M2H.toFixed(2)} m³/m²·h
+                          </strong>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold uppercase tracking-tight"
+                          style={{
+                            backgroundColor: `${load.accentColor}22`,
+                            color: load.accentColor,
+                            border: `1px solid ${load.accentColor}66`,
+                          }}
+                        >
+                          {load.statusLabel}
+                        </span>
+                        {(isOver || isEarly) && (
+                          <button
+                            type="button"
+                            onClick={() => onChangeSimSpeed(1.0)}
+                            className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                              isOver
+                                ? 'bg-red-600 text-white hover:bg-red-700'
+                                : 'bg-amber-500 text-slate-950 hover:bg-amber-600'
+                            }`}
+                          >
+                            Về 52,8 m³/ng (1.0×)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Design-capacity comparison bar (0 -> 150%, 100% design tick at 66.7%) */}
+                    <div
+                      className={`relative mt-1.5 h-1.5 w-full rounded-xs overflow-hidden ${
+                        isDark ? 'bg-slate-800' : 'bg-slate-200'
+                      }`}
+                    >
+                      <div
+                        className="h-full transition-all duration-150"
+                        style={{ width: `${gaugeWidthPct.toFixed(1)}%`, backgroundColor: load.accentColor }}
+                      />
+                      <div
+                        title="Ngưỡng thiết kế 100%: 52,8 m³/ngày (2,20 m³/h · 50 Hz)"
+                        className="absolute top-0 bottom-0 w-0.5 bg-slate-950/80 dark:bg-white/90"
+                        style={{ left: '66.67%' }}
+                      />
+                    </div>
+
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] leading-snug">
+                      <span
+                        className={
+                          isOver
+                            ? 'text-red-700 dark:text-red-200 font-medium'
+                            : isEarly
+                              ? 'text-amber-800 dark:text-amber-200 font-medium'
+                              : 'text-slate-500 dark:text-slate-400'
+                        }
+                      >
+                        {load.advisory}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
+                        {aerationBoost
+                          ? '1.400 hạt · 6.000 bọt khí 3× · 360 giá thể'
+                          : '1.400 hạt · 2.750+ bọt khí · 360 giá thể'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Interactive P&ID Pipe Category Toggle Legend */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-1 pt-1.5 border-t border-slate-200 dark:border-slate-800">

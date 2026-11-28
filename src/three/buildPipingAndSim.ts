@@ -13,6 +13,7 @@ import {
   getMx03TargetVelocity,
 } from '../types/pumps';
 import { MaterialLibrary } from './materials';
+import { buildSmoothPipeGeometry } from './pipeGeometry';
 
 export type FlowCircuitKey =
   | 'inlet'
@@ -53,7 +54,7 @@ const CIRCUIT_INDEX: Record<FlowCircuitKey, number> = {
 const CIRCUIT_COUNT = 16;
 
 export interface FlowRoute {
-  curve: THREE.CatmullRomCurve3;
+  curve: THREE.Curve<THREE.Vector3>;
   colorHex: number;
   speed: number;
   count: number;
@@ -104,103 +105,7 @@ function createParticleGlowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Inserts tight chamfer lead-in/lead-out points around every bend so
- * parallel industrial pipes stay strictly straight and never overshoot/wobble.
- * Also returns corner metadata so authentic wastewater elbows (co lơi 90°, co 45°)
- * with molded socket hubs can be placed cleanly on every bend.
- */
-interface BendCornerInfo {
-  pBefore: THREE.Vector3;
-  pAfter: THREE.Vector3;
-  dirIn: THREE.Vector3;
-  dirOut: THREE.Vector3;
-  angleRad: number;
-}
-
-function buildOrthogonalPoints(
-  raw: [number, number, number][],
-  bendRadius = 0.065
-): { points: THREE.Vector3[]; corners: BendCornerInfo[] } {
-  if (raw.length <= 2) {
-    return {
-      points: raw.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
-      corners: [],
-    };
-  }
-  const src = raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  const out: THREE.Vector3[] = [src[0]];
-  const corners: BendCornerInfo[] = [];
-
-  for (let i = 1; i < src.length - 1; i++) {
-    const prev = src[i - 1];
-    const curr = src[i];
-    const next = src[i + 1];
-
-    const vIn = curr.clone().sub(prev);
-    const vOut = next.clone().sub(curr);
-    const lenIn = vIn.length();
-    const lenOut = vOut.length();
-    if (lenIn < 0.01 || lenOut < 0.01) {
-      out.push(curr);
-      continue;
-    }
-
-    const dirIn = vIn.clone().normalize();
-    const dirOut = vOut.clone().normalize();
-    const dot = THREE.MathUtils.clamp(dirIn.dot(dirOut), -1, 1);
-    const angleRad = Math.acos(dot);
-
-    // Swept long-radius bend for ~90° wastewater elbows (reduces solids clogging & headloss)
-    const sweepMult = angleRad > 1.15 ? 1.15 : 0.92;
-    const r = Math.min(bendRadius * sweepMult, lenIn * 0.36, lenOut * 0.36);
-    const pBefore = curr.clone().addScaledVector(dirIn, -r);
-    const pAfter = curr.clone().addScaledVector(dirOut, r);
-    out.push(pBefore, curr, pAfter);
-
-    if (angleRad > 0.22 && r >= 0.022) {
-      corners.push({ pBefore, pAfter, dirIn, dirOut, angleRad });
-    }
-  }
-
-  out.push(src[src.length - 1]);
-  return { points: out, corners };
-}
-
-/**
- * Adds molded wastewater elbow socket hubs (đầu nong co lơi 90° / co 45°) at pipe bends.
- * Uses CylinderGeometry (not TubeGeometry) so clash detection stays exact on pipe centerlines.
- */
-function addElbowSocketHub(
-  parent: THREE.Group,
-  pos: THREE.Vector3,
-  dir: THREE.Vector3,
-  radius: number,
-  material: THREE.Material
-) {
-  const hubGroup = new THREE.Group();
-  hubGroup.position.copy(pos);
-  hubGroup.quaternion.setFromUnitVectors(UP_AXIS, dir);
-
-  const hubLen = Math.max(0.022, radius * 1.18);
-  const hub = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 1.24, radius * 1.24, hubLen, 12),
-    material
-  );
-  hubGroup.add(hub);
-
-  // Subtle molded end-lip collar characteristic of uPVC/HDPE wastewater fittings
-  const lip = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 1.33, radius * 1.33, hubLen * 0.28, 12),
-    material
-  );
-  lip.position.y = -hubLen * 0.36;
-  hubGroup.add(lip);
-
-  parent.add(hubGroup);
-}
-
-/**
- * Molded Sanitary / Hydraulic T-Junction (Tê đều / Tê giảm) with socket hub collars on all 3 ports.
+ * Molded Sanitary / Hydraulic T-Junction (Tê đều / Tê giảm) with smooth socket hub collars on all 3 ports.
  */
 function addPipeTee(
   parent: THREE.Group,
@@ -228,14 +133,14 @@ function addPipeTee(
 
   const barrelLen = Math.max(0.08, runRadius * 3.8);
   const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(runRadius * 1.24, runRadius * 1.24, barrelLen, 12),
+    new THREE.CylinderGeometry(runRadius * 1.18, runRadius * 1.18, barrelLen, 18),
     material
   );
   runGroup.add(barrel);
 
   [-barrelLen * 0.44, barrelLen * 0.44].forEach((oy) => {
     const lip = new THREE.Mesh(
-      new THREE.CylinderGeometry(runRadius * 1.34, runRadius * 1.34, barrelLen * 0.14, 12),
+      new THREE.CylinderGeometry(runRadius * 1.26, runRadius * 1.26, barrelLen * 0.14, 18),
       material
     );
     lip.position.y = oy;
@@ -249,14 +154,14 @@ function addPipeTee(
   brGroup.quaternion.setFromUnitVectors(UP_AXIS, bDir);
 
   const brSocket = new THREE.Mesh(
-    new THREE.CylinderGeometry(branchRadius * 1.26, branchRadius * 1.26, brLen, 12),
+    new THREE.CylinderGeometry(branchRadius * 1.19, branchRadius * 1.19, brLen, 18),
     material
   );
   brSocket.position.y = brLen * 0.5;
   brGroup.add(brSocket);
 
   const brLip = new THREE.Mesh(
-    new THREE.CylinderGeometry(branchRadius * 1.36, branchRadius * 1.36, Math.max(0.014, branchRadius * 0.45), 12),
+    new THREE.CylinderGeometry(branchRadius * 1.27, branchRadius * 1.27, Math.max(0.014, branchRadius * 0.44), 18),
     material
   );
   brLip.position.y = brLen * 0.94;
@@ -288,13 +193,13 @@ function addWastewaterWye45(
 
   const barrelLen = Math.max(0.095, runRadius * 4.4);
   const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(runRadius * 1.24, runRadius * 1.24, barrelLen, 12),
+    new THREE.CylinderGeometry(runRadius * 1.18, runRadius * 1.18, barrelLen, 18),
     material
   );
   runGroup.add(barrel);
   [-barrelLen * 0.45, barrelLen * 0.45].forEach((oy) => {
     const lip = new THREE.Mesh(
-      new THREE.CylinderGeometry(runRadius * 1.35, runRadius * 1.35, barrelLen * 0.13, 12),
+      new THREE.CylinderGeometry(runRadius * 1.26, runRadius * 1.26, barrelLen * 0.13, 18),
       material
     );
     lip.position.y = oy;
@@ -308,14 +213,14 @@ function addWastewaterWye45(
   wyeGroup.quaternion.setFromUnitVectors(UP_AXIS, wyeDir);
 
   const wyeBoss = new THREE.Mesh(
-    new THREE.CylinderGeometry(branchRadius * 1.24, branchRadius * 1.28, wyeLen, 12),
+    new THREE.CylinderGeometry(branchRadius * 1.19, branchRadius * 1.22, wyeLen, 18),
     material
   );
   wyeBoss.position.y = wyeLen * 0.5;
   wyeGroup.add(wyeBoss);
 
   const wyeLip = new THREE.Mesh(
-    new THREE.CylinderGeometry(branchRadius * 1.35, branchRadius * 1.35, Math.max(0.014, branchRadius * 0.42), 12),
+    new THREE.CylinderGeometry(branchRadius * 1.27, branchRadius * 1.27, Math.max(0.014, branchRadius * 0.42), 18),
     material
   );
   wyeLip.position.y = wyeLen * 0.94;
@@ -325,7 +230,113 @@ function addWastewaterWye45(
 }
 
 /**
- * Inox 304 ceiling drop-rod pipe hanger anchoring horizontal in-tank pipes cleanly to cover slab soffit (Y = -0.250).
+ * Standard industrial Inox 304 U-bolt / Omega pipe clamp (cùm ôm ống tiêu chuẩn)
+ * with black EPDM anti-vibration rubber cushion, mounting ears, and twin hex nuts.
+ * `mountDir` points from the pipe centerline toward the support rail / wall / ceiling.
+ */
+function addPipeClamp(
+  parent: THREE.Group,
+  pipePos: [number, number, number],
+  pipeAxis: 'x' | 'y' | 'z',
+  radius: number,
+  mountDir: 'x' | '-x' | 'y' | '-y' | 'z' | '-z',
+  mats: MaterialLibrary,
+  standoffToMount = 0
+) {
+  const g = addAxisOrientedGroup(parent, pipePos, pipeAxis);
+  const bandW = Math.max(0.018, Math.min(0.032, radius * 0.85));
+
+  // 1. Black EPDM anti-vibration rubber cushion lining between pipe & steel clamp
+  const epdm = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 1.09, radius * 1.09, bandW * 1.18, 18),
+    mats.diffuserRubber
+  );
+  g.add(epdm);
+
+  // 2. Brushed Inox 304 split/omega steel clamp strap gripping the pipe
+  const strap = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 1.24, radius * 1.24, bandW, 18),
+    mats.inox304
+  );
+  g.add(strap);
+
+  // 3. Twin bolted clamping ear flanges + hex nuts oriented perpendicular to pipeAxis & mountDir
+  const mVec = new THREE.Vector3(
+    mountDir === 'x' ? 1 : mountDir === '-x' ? -1 : 0,
+    mountDir === 'y' ? 1 : mountDir === '-y' ? -1 : 0,
+    mountDir === 'z' ? 1 : mountDir === '-z' ? -1 : 0
+  );
+  const aVec = new THREE.Vector3(
+    pipeAxis === 'x' ? 1 : 0,
+    pipeAxis === 'y' ? 1 : 0,
+    pipeAxis === 'z' ? 1 : 0
+  );
+  const earSide = new THREE.Vector3().crossVectors(aVec, mVec).normalize();
+
+  const earDist = radius * 1.44;
+  const earOffsetAlongMount = radius * 1.06;
+  const lugW = Math.max(0.012, radius * 0.45);
+  const lugThick = Math.max(0.006, radius * 0.22);
+
+  [-1, 1].forEach((side) => {
+    const earPos = new THREE.Vector3(pipePos[0], pipePos[1], pipePos[2])
+      .addScaledVector(earSide, side * earDist)
+      .addScaledVector(mVec, earOffsetAlongMount);
+
+    const lug = new THREE.Mesh(
+      new THREE.BoxGeometry(
+        pipeAxis === 'x' ? bandW : lugW,
+        pipeAxis === 'y' ? bandW : lugW,
+        pipeAxis === 'z' ? bandW : lugW
+      ),
+      mats.inox304
+    );
+    // Flatten lug along mountDir so it seats cleanly on the rail/bracket face
+    if (mountDir === 'x' || mountDir === '-x') lug.scale.x = lugThick / lugW;
+    else if (mountDir === 'y' || mountDir === '-y') lug.scale.y = lugThick / lugW;
+    else lug.scale.z = lugThick / lugW;
+    lug.position.copy(earPos);
+    parent.add(lug);
+
+    // Hex clamping bolt + nut fastening clamp ear to the Unistrut rail / bracket (bolt head on operator-accessible side)
+    const bolt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0045, 0.0045, Math.max(0.016, radius * 0.65), 6),
+      mats.castIronPump
+    );
+    bolt.quaternion.setFromUnitVectors(UP_AXIS, mVec);
+    bolt.position.copy(earPos).addScaledVector(mVec, -0.003);
+    parent.add(bolt);
+  });
+
+  // 4. Optional threaded standoff stud bridging from clamp saddle to support rail/wall
+  if (standoffToMount > 0.006) {
+    const stud = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.max(0.006, radius * 0.24), Math.max(0.006, radius * 0.24), standoffToMount, 8),
+      mats.inox304
+    );
+    stud.quaternion.setFromUnitVectors(UP_AXIS, mVec);
+    stud.position
+      .set(pipePos[0], pipePos[1], pipePos[2])
+      .addScaledVector(mVec, radius * 1.18 + standoffToMount * 0.5);
+    parent.add(stud);
+
+    // Saddle coupling nut on the pipe clamp boss
+    const boss = new THREE.Mesh(
+      new THREE.CylinderGeometry(Math.max(0.01, radius * 0.42), Math.max(0.01, radius * 0.42), 0.014, 6),
+      mats.castIronPump
+    );
+    boss.quaternion.setFromUnitVectors(UP_AXIS, mVec);
+    boss.position
+      .set(pipePos[0], pipePos[1], pipePos[2])
+      .addScaledVector(mVec, radius * 1.24);
+    parent.add(boss);
+  }
+}
+
+/**
+ * Inox 304 ceiling drop-rod pipe hanger (cùm treo ống có ty ren + đệm cao su EPDM)
+ * anchoring horizontal pipes cleanly to cover slab / roof soffit — rod terminates cleanly
+ * at the clamp top boss (ZERO piercing through the pipe!).
  */
 function addCeilingPipeHanger(
   parent: THREE.Group,
@@ -335,19 +346,15 @@ function addCeilingPipeHanger(
   mats: MaterialLibrary,
   soffitY = -0.25
 ) {
-  const clamp = addAxisOrientedGroup(parent, pipePos, pipeAxis);
-  const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 1.28, radius * 1.28, 0.024, 12),
-    mats.inox304
-  );
-  clamp.add(band);
-
   const rodH = Math.max(0.02, soffitY - (pipePos[1] + radius * 1.22));
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, rodH, 6), mats.inox304);
-  rod.position.set(pipePos[0], pipePos[1] + radius * 1.22 + rodH * 0.5, pipePos[2]);
-  parent.add(rod);
+  addPipeClamp(parent, pipePos, pipeAxis, radius, 'y', mats, rodH);
 
-  const anchor = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.01, 0.055), mats.castIronPump);
+  // Ceiling anchor baseplate + 4 corner anchor bolts flush against concrete soffit
+  const plateW = Math.max(0.06, radius * 2.1);
+  const anchor = new THREE.Mesh(
+    new THREE.BoxGeometry(plateW, 0.01, plateW),
+    mats.castIronPump
+  );
   anchor.position.set(pipePos[0], soffitY - 0.005, pipePos[2]);
   parent.add(anchor);
 }
@@ -358,69 +365,19 @@ function addPipeRun(
   radius: number,
   material: THREE.Material,
   mats: MaterialLibrary,
-  addValvesAt?: number[],
+  _unusedValves?: number[],
   addBendFittings = true
-): THREE.CatmullRomCurve3 {
-  const { points: vecs, corners } = buildOrthogonalPoints(points, Math.max(0.048, radius * 2.0));
-  const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.06);
-  const segs = Math.max(16, vecs.length * 6);
-  const tubeGeo = new THREE.TubeGeometry(curve, segs, radius, 10, false);
-  const mesh = new THREE.Mesh(tubeGeo, material);
+): THREE.Curve<THREE.Vector3> {
+  void _unusedValves;
+  void mats;
+  const { geometry, curve } = buildSmoothPipeGeometry(points, radius, {
+    addBendFittings,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
+  mesh.userData.pipePath = curve;
+  mesh.userData.pipeRadius = radius;
   parent.add(mesh);
-
-  // Molded wastewater/industrial elbow socket collars (co lơi 90° / co 45°) on bends for pipes >= DN32
-  if (addBendFittings && radius >= 0.018 && corners.length > 0) {
-    corners.forEach((c) => {
-      addElbowSocketHub(parent, c.pBefore, c.dirIn, radius, material);
-      addElbowSocketHub(parent, c.pAfter, c.dirOut.clone().negate(), radius, material);
-    });
-  }
-
-  // Oriented industrial valve collars + red handwheels aligned with pipe tangent
-  if (addValvesAt && addValvesAt.length > 0) {
-    addValvesAt.forEach((t) => {
-      const u = THREE.MathUtils.clamp(t, 0.04, 0.96);
-      const p = curve.getPointAt(u);
-      const tangent = curve.getTangentAt(u).normalize();
-
-      const valveGroup = new THREE.Group();
-      valveGroup.position.copy(p);
-      valveGroup.quaternion.setFromUnitVectors(UP_AXIS, tangent);
-
-      // Valve body + twin flange rings
-      const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 1.65, radius * 1.65, radius * 2.4, 12),
-        mats.castIronPump
-      );
-      valveGroup.add(body);
-
-      const collar = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 2.05, radius * 2.05, radius * 0.7, 12),
-        mats.valveRed
-      );
-      valveGroup.add(collar);
-
-      // Side stem + red handwheel for maintenance visibility
-      const stem = new THREE.Mesh(
-        new THREE.CylinderGeometry(radius * 0.32, radius * 0.32, radius * 2.4, 8),
-        mats.inox304
-      );
-      stem.rotation.z = Math.PI / 2;
-      stem.position.x = radius * 1.9;
-      valveGroup.add(stem);
-
-      const wheel = new THREE.Mesh(
-        new THREE.TorusGeometry(radius * 1.35, radius * 0.28, 8, 12),
-        mats.valveRed
-      );
-      wheel.rotation.y = Math.PI / 2;
-      wheel.position.x = radius * 3.1;
-      valveGroup.add(wheel);
-
-      parent.add(valveGroup);
-    });
-  }
 
   return curve;
 }
@@ -440,6 +397,8 @@ function addAxisOrientedGroup(
 
 /**
  * Operator-facing flanged isolation gate/butterfly valve with explicit handwheel direction.
+ * Always placed strictly on straight pipe runs (>= 150mm clear of elbows/tees/walls)
+ * inside the grated Technical Trench, directly beneath Maintenance Manholes, or in the Control House.
  */
 function addManualValve(
   parent: THREE.Group,
@@ -450,18 +409,28 @@ function addManualValve(
   mats: MaterialLibrary
 ) {
   const g = addAxisOrientedGroup(parent, pos, axis);
+  g.userData.valvePos = pos;
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 1.65, radius * 1.65, radius * 2.5, 12),
+    new THREE.CylinderGeometry(radius * 1.58, radius * 1.58, radius * 2.4, 18),
     mats.castIronPump
   );
   g.add(body);
+  // Twin flanged end collars mating cleanly to straight pipe run
+  [-radius * 1.15, radius * 1.15].forEach((oy) => {
+    const flange = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 1.88, radius * 1.88, radius * 0.34, 18),
+      mats.inox304
+    );
+    flange.position.y = oy;
+    g.add(flange);
+  });
   const collar = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 2.05, radius * 2.05, radius * 0.72, 12),
+    new THREE.CylinderGeometry(radius * 1.98, radius * 1.98, radius * 0.68, 18),
     mats.valveRed
   );
   g.add(collar);
 
-  // World-aligned stem + handwheel so it always faces the operator walkway cleanly
+  // World-aligned stem + handwheel so it always faces the operator walkway / trench grate / manhole
   const dirVec = new THREE.Vector3(
     wheelDir === 'x' ? 1 : wheelDir === '-x' ? -1 : 0,
     wheelDir === 'y' ? 1 : 0,
@@ -472,18 +441,18 @@ function addManualValve(
   stemGroup.quaternion.setFromUnitVectors(UP_AXIS, dirVec);
 
   const stem = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.3, radius * 0.3, radius * 2.3, 8),
+    new THREE.CylinderGeometry(radius * 0.28, radius * 0.28, radius * 2.25, 10),
     mats.inox304
   );
-  stem.position.y = radius * 1.85;
+  stem.position.y = radius * 1.82;
   stemGroup.add(stem);
 
   const wheel = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 1.32, radius * 0.26, 8, 12),
+    new THREE.TorusGeometry(radius * 1.3, radius * 0.24, 10, 18),
     mats.valveRed
   );
   wheel.rotation.x = Math.PI / 2;
-  wheel.position.y = radius * 3.0;
+  wheel.position.y = radius * 2.95;
   stemGroup.add(wheel);
 
   parent.add(stemGroup);
@@ -500,20 +469,21 @@ function addCheckValve(
   mats: MaterialLibrary
 ) {
   const g = addAxisOrientedGroup(parent, pos, axis);
+  g.userData.valvePos = pos;
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 1.75, radius * 1.75, radius * 2.7, 12),
+    new THREE.CylinderGeometry(radius * 1.7, radius * 1.7, radius * 2.6, 18),
     mats.castIronPump
   );
   g.add(body);
   // Brass/amber indicator band signifying non-return swing-check assembly
   const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 1.92, radius * 1.92, radius * 0.9, 12),
+    new THREE.CylinderGeometry(radius * 1.88, radius * 1.88, radius * 0.88, 18),
     mats.pipeAir
   );
   g.add(band);
-  [-radius * 1.35, radius * 1.35].forEach((oy) => {
+  [-radius * 1.32, radius * 1.32].forEach((oy) => {
     const fl = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 2.05, radius * 2.05, radius * 0.35, 12),
+      new THREE.CylinderGeometry(radius * 1.98, radius * 1.98, radius * 0.34, 18),
       mats.inox304
     );
     fl.position.y = oy;
@@ -665,8 +635,12 @@ function addSubSlabVentIntake(
 
 
 /**
- * Visible stainless / galvanized steel pipe support racks, 4-tier chemical rack,
- * segregated West electrical tray, & overhead trapeze hangers inside the Control House.
+ * Standard industrial stainless/galvanized Unistrut pipe support racks, gusseted wall brackets,
+ * 4-tier cantilevered chemical dosing rack, & overhead trapeze hangers inside the Control House.
+ *
+ * ZERO pipes pass through any support post, crossbar, or drop rod: every pipe sits cleanly
+ * outside/atop its Unistrut rail or cantilever bracket and is mechanically fastened with
+ * EPDM-lined Inox 304 U-bolt / Omega pipe clamps (cùm ôm ống tiêu chuẩn).
  */
 function buildIndoorPipeRacks(parent: THREE.Group, mats: MaterialLibrary) {
   const strutMat = mats.inox304;
@@ -676,72 +650,220 @@ function buildIndoorPipeRacks(parent: THREE.Group, mats: MaterialLibrary) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
     m.position.set(x, y, z);
     m.castShadow = true;
+    m.userData.isSupportStrut = true;
     parent.add(m);
   };
 
-  // 1. Consolidated South-East Pipe & Electrical Entry Portal Frame (X = +1.04..+1.94, Z = -4.28)
-  // Houses 4 independent chemical lines, Air SUS304→HDPE riser, Tier-0 380V Electrical riser, Clean Water drop, and Low Odor riser
-  [1.04, 1.94].forEach((ux) => {
-    addBar(0.045, 2.94, 0.045, ux, 1.47, -4.28);
-    addBar(0.12, 0.02, 0.12, ux, 0.13, -4.28, anchorMat);
-  });
-  [0.52, 1.38, 2.15, 2.82].forEach((ry) => {
-    addBar(0.95, 0.04, 0.045, 1.49, ry, -4.28);
+  // Helper: Gusseted wall-mount cantilever L-bracket + 4-bolt anchor plate + EPDM Inox clamp
+  const addWallCantileverSupport = (
+    pipePos: [number, number, number],
+    pipeAxis: 'x' | 'z',
+    pipeRadius: number,
+    wallSide: 'north' | 'west' | 'east',
+    wallFaceCoord: number
+  ) => {
+    const armH = 0.032;
+    const armW = 0.036;
+    const armY = pipePos[1] - pipeRadius - 0.003 - armH * 0.5;
+    const plateH = 0.2;
+    const plateW = 0.075;
+    const plateThick = 0.012;
+
+    if (wallSide === 'north') {
+      const reach = Math.abs(pipePos[2] - wallFaceCoord) + pipeRadius + 0.045;
+      addBar(armW, armH, reach, pipePos[0], armY, wallFaceCoord + reach * 0.5);
+      addBar(plateW, plateH, plateThick, pipePos[0], armY - 0.055, wallFaceCoord + plateThick * 0.5, anchorMat);
+      // 45° diagonal knee-brace gusset transferring pipe gravity load cleanly into North wall
+      const braceLen = Math.min(reach * 0.85, 0.22);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.022, braceLen), strutMat);
+      brace.position.set(pipePos[0], armY - braceLen * 0.34, wallFaceCoord + braceLen * 0.38);
+      brace.rotation.x = -Math.PI / 4;
+      parent.add(brace);
+    } else if (wallSide === 'west') {
+      const reach = Math.abs(pipePos[0] - wallFaceCoord) + pipeRadius + 0.045;
+      addBar(reach, armH, armW, wallFaceCoord + reach * 0.5, armY, pipePos[2]);
+      addBar(plateThick, plateH, plateW, wallFaceCoord + plateThick * 0.5, armY - 0.055, pipePos[2], anchorMat);
+      const braceLen = Math.min(reach * 0.85, 0.22);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(braceLen, 0.022, 0.018), strutMat);
+      brace.position.set(wallFaceCoord + braceLen * 0.38, armY - braceLen * 0.34, pipePos[2]);
+      brace.rotation.z = Math.PI / 4;
+      parent.add(brace);
+    } else {
+      const reach = Math.abs(wallFaceCoord - pipePos[0]) + pipeRadius + 0.045;
+      addBar(reach, armH, armW, wallFaceCoord - reach * 0.5, armY, pipePos[2]);
+      addBar(plateThick, plateH, plateW, wallFaceCoord - plateThick * 0.5, armY - 0.055, pipePos[2], anchorMat);
+      const braceLen = Math.min(reach * 0.85, 0.22);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(braceLen, 0.022, 0.018), strutMat);
+      brace.position.set(wallFaceCoord - braceLen * 0.38, armY - braceLen * 0.34, pipePos[2]);
+      brace.rotation.z = -Math.PI / 4;
+      parent.add(brace);
+    }
+
+    // Standard Inox 304 U-bolt / Omega pipe clamp bolting pipe down onto cantilever bracket
+    addPipeClamp(parent, pipePos, pipeAxis, pipeRadius, '-y', mats);
+  };
+
+  // -------------------------------------------------------------------------
+  // 1. CONSOLIDATED SOUTH-EAST PIPE & ELECTRICAL ENTRY PORTAL UNISTRUT FRAME
+  //    Offset cleanly to Z = -4.162 (South side of ALL vertical risers at Z = -4.28 & -4.22!)
+  //    Anchored solidly on top of concrete entryCurb (Y = +0.12, Z = -4.44..-4.12).
+  //    Every vertical riser is clamped to the horizontal Unistrut rails via standoff cùm ôm ống!
+  // -------------------------------------------------------------------------
+  const PORTAL_Z = -4.162; // North face = -4.180: 10mm+ clear of Backwash (-4.22) & 56mm+ clear of -4.28 risers!
+  [1.0, 1.96].forEach((ux) => {
+    addBar(0.042, 2.54, 0.036, ux, 1.39, PORTAL_Z);
+    // Bolted steel baseplate sitting flush on entryCurb top (Y = +0.12, Z = -4.44..-4.12), clear of Backwash riser
+    addBar(0.074, 0.016, 0.068, ux, 0.128, PORTAL_Z + 0.004, anchorMat);
   });
 
-  // 2. North, West & East Overhead Dry Electrical Cable Tray Brackets (Y = +2.81) — 530mm above air piping
-  [-5.25, -3.5, -1.75, 0.0, 1.4, 1.9].forEach((bx) => {
-    addBar(0.04, 0.03, 0.28, bx, 2.81, -7.72);
-    addBar(0.04, 0.18, 0.03, bx, 2.81, -7.84, anchorMat);
-  });
-  [-5.85, -6.8].forEach((bz) => {
-    addBar(0.26, 0.03, 0.04, -5.3, 2.81, bz);
-    addBar(0.03, 0.18, 0.04, -5.42, 2.81, bz, anchorMat);
-  });
-  [-6.8, -5.65, -4.65].forEach((bz) => {
-    addBar(0.22, 0.03, 0.04, 1.91, 2.81, bz);
-    addBar(0.03, 0.18, 0.04, 2.005, 2.81, bz, anchorMat);
+  // Crossbar elevations strictly clear of all valves (Y=1.25, 1.44), flanges (Y=1.15), & elbows (Y=2.28, 2.52, 2.86)
+  const portalRailYs = [0.3, 0.92, 1.66, 2.4];
+  portalRailYs.forEach((ry) => {
+    addBar(1.0, 0.036, 0.036, 1.48, ry, PORTAL_Z);
   });
 
-  // 4. East-Wall Mounted Pipe Brackets carrying SUS304 Air Header (X=+1.90, Y=+2.28) cleanly past BH
-  [-4.95, -5.95, -6.95].forEach((bz) => {
-    addBar(0.24, 0.035, 0.04, 1.9, 2.21, bz);
-    addBar(0.035, 0.24, 0.04, 2.0, 2.21, bz, anchorMat);
-  });
-
-  // 5. Overhead Trapeze Hangers for Filtered Clean Water Corridor (X=+0.72, Z=-4.65..-6.15, Y=+2.52)
-  [-4.68, -5.45, -6.15].forEach((hz) => {
-    [0.58, 0.86].forEach((hx) => {
-      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.02, 6), strutMat);
-      rod.position.set(hx, 2.97, hz);
-      parent.add(rod);
+  // Clamp EVERY vertical portal riser cleanly onto the Unistrut crossbars via EPDM Inox clamps + standoffs
+  const portalVerticalPipes: {
+    x: number;
+    z: number;
+    r: number;
+    yMin: number;
+    yMax: number;
+  }[] = [
+    { x: 1.14, z: -4.28, r: 0.014, yMin: 0.15, yMax: 0.6 },   // ĐL-02 Chlorine
+    { x: 1.22, z: -4.28, r: 0.014, yMin: 0.15, yMax: 0.42 },  // ĐL-04 PAC
+    { x: 1.3, z: -4.28, r: 0.014, yMin: 0.15, yMax: 0.5 },    // ĐL-03 Na2CO3
+    { x: 1.38, z: -4.28, r: 0.014, yMin: 0.15, yMax: 0.34 },  // ĐL-01 Molasses
+    { x: 1.48, z: -4.28, r: 0.036, yMin: 0.15, yMax: 1.08 },  // HDPE Air drop (below flange)
+    { x: 1.48, z: -4.28, r: 0.044, yMin: 1.56, yMax: 2.2 },   // SUS304 Hot Air drop (above valve)
+    { x: 1.6, z: -4.28, r: 0.034, yMin: 0.15, yMax: 2.75 },   // 380V Electrical drop
+    { x: 1.71, z: -4.28, r: 0.032, yMin: 0.15, yMax: 2.46 },  // Filtered Clean Water drop
+    { x: 1.89, z: -4.22, r: 0.026, yMin: 0.15, yMax: 1.68 },  // Backwash drain drop
+  ];
+  portalRailYs.forEach((ry) => {
+    portalVerticalPipes.forEach((vp) => {
+      if (ry >= vp.yMin && ry <= vp.yMax) {
+        const railNorthFace = PORTAL_Z - 0.018;
+        const standoff = Math.max(0.008, railNorthFace - (vp.z + vp.r * 1.18));
+        addPipeClamp(parent, [vp.x, ry, vp.z], 'y', vp.r, 'z', mats, standoff);
+      }
     });
-    addBar(0.34, 0.035, 0.04, 0.72, 2.46, hz);
   });
 
-  // 6. Overhead Chlorine Branch Ceiling Hangers clearing walkway to BH (X=+1.06, Y=+2.12, Z=-4.95..-5.85)
+  // -------------------------------------------------------------------------
+  // 2. NORTH, WEST & EAST OVERHEAD DRY ELECTRICAL CONDUIT SUPPORTS (Y = +2.86, r = 0.034)
+  // -------------------------------------------------------------------------
+  [-4.6, -3.2, -1.75, -0.2, 1.25].forEach((bx) => {
+    addWallCantileverSupport([bx, 2.86, -7.7], 'x', 0.034, 'north', -7.82);
+  });
+  [-6.25, -7.15].forEach((bz) => {
+    addWallCantileverSupport([-5.25, 2.86, bz], 'z', 0.034, 'west', -5.42);
+  });
+  [-6.95, -5.85, -4.85].forEach((bz) => {
+    addWallCantileverSupport([1.9, 2.86, bz], 'z', 0.034, 'east', 2.02);
+  });
+
+  // -------------------------------------------------------------------------
+  // 3. NORTH & EAST WALL-MOUNTED SUS304 HOT-AIR COLLECTOR SUPPORTS (r = 0.044)
+  //    Y = +1.68 (X = -3.22..-1.52) and Y = +2.28 (X = -1.52..+1.90, East wall Z = -7.42..-4.46)
+  // -------------------------------------------------------------------------
+  [-2.6, -1.9].forEach((bx) => {
+    addWallCantileverSupport([bx, 1.68, -7.42], 'x', 0.044, 'north', -7.82);
+  });
+  [-1.0, 0.2, 1.35].forEach((bx) => {
+    addWallCantileverSupport([bx, 2.28, -7.42], 'x', 0.044, 'north', -7.82);
+  });
+  [-6.85, -5.85, -4.9].forEach((bz) => {
+    addWallCantileverSupport([1.9, 2.28, bz], 'z', 0.044, 'east', 2.02);
+  });
+
+  // -------------------------------------------------------------------------
+  // 4. OVERHEAD TRAPEZE HANGERS FOR FILTERED CLEAN WATER CORRIDOR (Y = +2.52, r = 0.032)
+  //    Twin ceiling drop rods anchored to roof soffit (+3.50) + Unistrut bar + Inox U-bolt clamp!
+  // -------------------------------------------------------------------------
+  const ROOF_SOFFIT_Y = 3.5;
+  const addTrapezeHanger = (
+    pipePos: [number, number, number],
+    pipeAxis: 'x' | 'z',
+    pipeRadius: number
+  ) => {
+    const barH = 0.032;
+    const barY = pipePos[1] - pipeRadius - 0.003 - barH * 0.5;
+    const span = 0.28;
+    const rodH = ROOF_SOFFIT_Y - barY;
+
+    if (pipeAxis === 'z') {
+      addBar(span + 0.06, barH, 0.036, pipePos[0], barY, pipePos[2]);
+      [-span * 0.5, span * 0.5].forEach((dx) => {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, rodH, 8), strutMat);
+        rod.position.set(pipePos[0] + dx, barY + rodH * 0.5, pipePos[2]);
+        parent.add(rod);
+        addBar(0.06, 0.01, 0.06, pipePos[0] + dx, ROOF_SOFFIT_Y - 0.005, pipePos[2], anchorMat);
+      });
+    } else {
+      addBar(0.036, barH, span + 0.06, pipePos[0], barY, pipePos[2]);
+      [-span * 0.5, span * 0.5].forEach((dz) => {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, rodH, 8), strutMat);
+        rod.position.set(pipePos[0], barY + rodH * 0.5, pipePos[2] + dz);
+        parent.add(rod);
+        addBar(0.06, 0.01, 0.06, pipePos[0], ROOF_SOFFIT_Y - 0.005, pipePos[2] + dz, anchorMat);
+      });
+    }
+    addPipeClamp(parent, pipePos, pipeAxis, pipeRadius, '-y', mats);
+  };
+
+  [-4.75, -5.45, -6.02].forEach((hz) => addTrapezeHanger([0.72, 2.52, hz], 'z', 0.032));
+  addTrapezeHanger([1.22, 2.52, -4.58], 'x', 0.032);
+
+  // -------------------------------------------------------------------------
+  // 5. OVERHEAD CHLORINE BRANCH CEILING DROP-ROD HANGERS (X = +1.06, Y = +2.12, r = 0.014)
+  //    True split-ring drop-rod hangers ending at clamp top boss (ZERO piercing through pipe!)
+  // -------------------------------------------------------------------------
   [-4.95, -5.75].forEach((hz) => {
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.38, 6), strutMat);
-    rod.position.set(1.06, 2.79, hz);
-    parent.add(rod);
-    addBar(0.14, 0.025, 0.03, 1.06, 2.09, hz);
+    addCeilingPipeHanger(parent, [1.06, 2.12, hz], 'z', 0.014, mats, ROOF_SOFFIT_Y);
   });
 
-  // 7. 4-Tier Stainless Steel Chemical Dosing Rack along South Curb (Z=-4.46, 40mm clear of column at -4.42!)
-  // Supports 4 COMPLETELY INDEPENDENT dosing lines at Y = 0.38, 0.47, 0.56, 0.65 (zero merging!)
-  [0.355, 0.445, 0.535, 0.625].forEach((ty) => {
-    addBar(4.84, 0.018, 0.032, -0.99, ty, -4.46);
-  });
-  [-3.42, -2.25, -1.05, 0.15, 1.04].forEach((sx) => {
-    addBar(0.028, 0.72, 0.028, sx, 0.36, -4.46);
-    addBar(0.08, 0.018, 0.08, sx, 0.01, -4.46, anchorMat);
+  // -------------------------------------------------------------------------
+  // 6. 4-TIER WALL-BACKED STAINLESS CHEMICAL DOSING RACK (Pipes at Z = -4.46, r = 0.014)
+  //    Vertical stanchions anchored cleanly along the SOUTH WALL side (Z = -4.406), clear of the
+  //    chemical bund lip (-4.470..-4.520), floor grating (-4.61..-4.95), & center column (-1.7, -4.3).
+  //    Horizontal Unistrut rails sit on the interior North face (Z = -4.432, clearing column face -4.420),
+  //    and ALL 4 chemical pipes + EPDM-lined Inox 304 Omega clamps face INWARD into the Control House (-Z)
+  //    for direct technician access during installation and maintenance!
+  // -------------------------------------------------------------------------
+  const CHEM_POST_Z = -4.406; // South-wall side stanchions (North face = -4.419, clear of pipes & bund!)
+  const CHEM_RAIL_Z = -4.432; // Interior-mounted horizontal Unistrut rail (spans -4.443..-4.421, 3mm clear of pipe South face -4.446)
+  const chemPostXs = [-3.5, -2.4, -1.2, -0.05, 0.92];
+  const chemTiers = [
+    { pipeY: 0.38, startX: -3.36, endX: 1.02 }, // Tier 1: ĐL-01 Molasses
+    { pipeY: 0.47, startX: -2.72, endX: 1.02 }, // Tier 2: ĐL-04 PAC
+    { pipeY: 0.56, startX: -2.08, endX: 1.02 }, // Tier 3: ĐL-03 Na2CO3
+    { pipeY: 0.65, startX: -1.44, endX: 1.02 }, // Tier 4: ĐL-02 Chlorine
+  ];
+
+  // Continuous horizontal Unistrut C-channel rails mounted on the Control House interior face of the stanchions
+  chemTiers.forEach((tier) => {
+    addBar(4.52, 0.022, 0.022, -1.24, tier.pipeY, CHEM_RAIL_Z);
   });
 
-  // 8. North Back-Wall Air Collector Header Brackets (Z=-7.42, supporting SUS304 D80/D90 collector)
-  [-3.22, -2.2, -1.45, -0.2, 0.9, 1.8].forEach((bx) => {
-    const by = bx > -1.55 ? 2.21 : 1.61;
-    addBar(0.04, 0.04, 0.5, bx, by, -7.64);
-    addBar(0.04, 0.28, 0.04, bx, by, -7.84, anchorMat);
+  // 5 vertical floor-anchored stanchion posts on South-wall side + inward-facing EPDM Inox pipe clamps
+  chemPostXs.forEach((sx) => {
+    addBar(0.026, 0.72, 0.026, sx, 0.36, CHEM_POST_Z);
+    addBar(0.08, 0.016, 0.08, sx, 0.008, CHEM_POST_Z, anchorMat);
+
+    chemTiers.forEach((tier) => {
+      // Clamp pipe onto interior (North) face of horizontal Unistrut rail (mountDir = 'z' → clamp & bolts face inward -Z!)
+      if (sx > tier.startX + 0.05 && sx < tier.endX - 0.04) {
+        addPipeClamp(parent, [sx, tier.pipeY, -4.46], 'x', 0.014, 'z', mats);
+      }
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // 7. EAST-WALL PEDESTAL & WALL SUPPORTS FOR LOW-LEVEL ODOR SUCTION DUCT (X = +1.84, Y = +0.36)
+  // -------------------------------------------------------------------------
+  [-4.54, -4.92].forEach((oz) => {
+    addWallCantileverSupport([1.84, 0.36, oz], 'z', 0.048, 'east', 2.02);
   });
 }
 
@@ -877,9 +999,11 @@ export function buildPipingAndSim(
     ],
     0.032,
     mats.pipeRaw,
-    mats,
-    [0.44]
+    mats
   );
+  // Check valve + Isolation gate valve on straight vertical riser directly beside T01-A manhole (-4.95, 1.45)
+  addCheckValve(pSludge01A, [-4.6, -0.96, 1.1], 'y', 0.032, mats);
+  addManualValve(pSludge01A, [-4.6, -0.72, 1.1], 'y', '-x', 0.032, mats);
   addCeilingPipeHanger(pSludge01A, [-4.1, -0.44, 0.52], 'x', 0.032, mats);
   addCeilingPipeHanger(pSludge01A, [-3.05, -0.44, 0.52], 'x', 0.032, mats);
   flowRoutes.push({ curve: sludge01ACurve, colorHex: 0x92400e, speed: 0.25, count: 5, circuit: 'wp05_was', category: 'raw', pipeId: 'PIPE_SLUDGE_01A' });
@@ -897,9 +1021,12 @@ export function buildPipingAndSim(
     ],
     0.034,
     mats.pipeRaw,
-    mats,
-    [0.34, 0.62]
+    mats
   );
+  // Check valve on straight vertical riser below Wye-Tee (-0.68) + Twin trench isolation valves flanking FLOWTECH R250
+  addCheckValve(pWp01b, [-4.6, -1.04, -1.25], 'y', 0.034, mats);
+  addManualValve(pWp01b, [-3.95, -0.36, -2.48], 'x', 'y', 0.034, mats);
+  addManualValve(pWp01b, [-1.5, -0.36, -2.48], 'x', 'y', 0.034, mats);
   addCeilingPipeHanger(pWp01b, [-4.6, -0.36, -1.75], 'z', 0.034, mats);
   addCeilingPipeHanger(pWp01b, [-0.85, -0.36, -1.92], 'z', 0.034, mats);
   flowRoutes.push({ curve: wp01bCurve, colorHex: 0xd97706, speed: 0.38, count: 8, circuit: 'wp01b', category: 'raw', pipeId: 'PIPE_WP01B' });
@@ -908,16 +1035,17 @@ export function buildPipingAndSim(
   const wp01bBypassCurve = addPipeRun(
     pWp01bBypass,
     [
-      [-4.6, -0.68, -1.25],
+      [-4.566, -0.68, -1.25],
       [-4.1, -0.68, -1.25],
       [-4.1, TANK_FLOOR_Y + 0.22, -1.25],
     ],
     0.02,
     mats.pipeRaw,
-    mats,
-    [0.25]
+    mats
   );
   addWastewaterWye45(pWp01bBypass, [-4.6, -0.68, -1.25], [0, 1, 0], [1, 0, 0], 0.034, 0.02, mats.pipeRaw);
+  // Bypass throttle valve centered on straight horizontal run directly reachable through T01-B manhole (-4.10, -1.45)
+  addManualValve(pWp01bBypass, [-4.35, -0.68, -1.25], 'x', 'y', 0.02, mats);
   flowRoutes.push({
     curve: wp01bBypassCurve,
     colorHex: 0xf59e0b,
@@ -939,9 +1067,11 @@ export function buildPipingAndSim(
     ],
     0.034,
     mats.pipeProcess,
-    mats,
-    [0.52]
+    mats
   );
+  // Check valve + Isolation gate valve on straight vertical riser directly inside T02 pumps manhole (2.75, -1.45)
+  addCheckValve(pWp02, [2.72, -1.04, -1.55], 'y', 0.034, mats);
+  addManualValve(pWp02, [2.72, -0.78, -1.55], 'y', 'z', 0.034, mats);
   addCeilingPipeHanger(pWp02, [3.08, -0.44, -1.55], 'x', 0.034, mats);
   addCeilingPipeHanger(pWp02, [3.72, -0.44, -1.55], 'x', 0.034, mats);
   flowRoutes.push({ curve: wp02Curve, colorHex: 0x3b82f6, speed: 0.42, count: 7, circuit: 'wp02', category: 'process', pipeId: 'PIPE_WP02' });
@@ -985,9 +1115,11 @@ export function buildPipingAndSim(
     ],
     0.034,
     mats.pipeProcess,
-    mats,
-    [0.48]
+    mats
   );
+  // Check valve + Nitrate recycle regulating valve on straight vertical riser facing T04 manhole (1.60, 1.45)
+  addCheckValve(pNitrate, [1.45, -1.04, 0.65], 'y', 0.034, mats);
+  addManualValve(pNitrate, [1.45, -0.78, 0.65], 'y', 'z', 0.034, mats);
   addCeilingPipeHanger(pNitrate, [1.92, -0.44, 0.65], 'x', 0.034, mats);
   addCeilingPipeHanger(pNitrate, [2.95, -0.44, 0.65], 'x', 0.034, mats);
   addCeilingPipeHanger(pNitrate, [3.82, -0.44, 0.65], 'x', 0.034, mats);
@@ -1009,6 +1141,8 @@ export function buildPipingAndSim(
   addSlottedScreenCap(pT04T05, [1.24, -0.87, 1.1], mats);
   // Sanitary reducing tee receiving PAC 30% chemical injection line (ĐL-04) cleanly at X=+1.16
   addPipeTee(pT04T05, [1.16, -0.87, 1.1], 'x', 'y', 0.056, 0.018, mats.pipeProcess);
+  // Ceiling drop-rod pipe hanger supporting D114 transfer span inside T05 (clear of stilling well & odor branch)
+  addCeilingPipeHanger(pT04T05, [0.18, -0.87, 1.1], 'x', 0.056, mats);
   flowRoutes.push({ curve: t04to05Curve, colorHex: 0x38bdf8, speed: 0.46, count: 6, circuit: 't04_t05', category: 'process', pipeId: 'PIPE_T04_T05' });
 
   // 1i. WP05-A/B Sludge Return RAS (T05 → T03) & Excess Sludge Waste WAS (T05 → T06)
@@ -1026,9 +1160,11 @@ export function buildPipingAndSim(
     ],
     0.032,
     mats.pipeRaw,
-    mats,
-    [0.4]
+    mats
   );
+  // Check valve on straight vertical WP05 riser + RAS branch control valve inside T05 facing D840 manhole
+  addCheckValve(pRas, [-0.3, -0.82, 0.56], 'y', 0.032, mats);
+  addManualValve(pRas, [0.12, -0.4, 0.24], 'x', 'z', 0.032, mats);
   addCeilingPipeHanger(pRas, [0.45, -0.4, 0.24], 'x', 0.032, mats);
   addCeilingPipeHanger(pRas, [1.58, -0.4, 0.24], 'x', 0.032, mats);
   addCeilingPipeHanger(pRas, [2.85, -0.4, 0.24], 'x', 0.032, mats);
@@ -1038,17 +1174,18 @@ export function buildPipingAndSim(
   const wasCurve = addPipeRun(
     pWas,
     [
-      [-0.3, -0.4, 0.24],
+      [-0.332, -0.4, 0.24],
       [-2.15, -0.4, 0.24],
       [-2.15, -0.85, 0.24],
     ],
     0.03,
     mats.pipeRaw,
-    mats,
-    [0.5]
+    mats
   );
   // Sanitary distribution T-junction (Tê phân dòng RAS/WAS) at WP05 header split (-0.30, -0.40, +0.24)
   addPipeTee(pWas, [-0.3, -0.4, 0.24], 'x', 'z', 0.032, 0.032, mats.pipeRaw);
+  // WAS branch isolation/control valve cleanly inside T05 (580mm clear of T05/T06 concrete wall, facing D840 manhole)
+  addManualValve(pWas, [-0.72, -0.4, 0.24], 'x', 'z', 0.03, mats);
   addCeilingPipeHanger(pWas, [-1.02, -0.4, 0.24], 'x', 0.03, mats);
   addCeilingPipeHanger(pWas, [-1.85, -0.4, 0.24], 'x', 0.03, mats);
   flowRoutes.push({ curve: wasCurve, colorHex: 0x92400e, speed: 0.28, count: 5, circuit: 'wp05_was', category: 'raw', pipeId: 'PIPE_WAS' });
@@ -1210,7 +1347,7 @@ export function buildPipingAndSim(
   flowRoutes.push({ curve: postFilterCurve, colorHex: 0x22d3ee, speed: 0.34, count: 12, circuit: 'fp07_filter', category: 'clean', pipeId: 'PIPE_POST_FILTER' });
   // Operator valves, tees & eye-level inline flowmeter FM07B on clean water header
   addPipeTee(pPostFilter, [0.25, 0.36, -6.22], 'x', '-z', 0.032, 0.03, mats.pipeClean);
-  addManualValve(pPostFilter, [-0.65, 0.36, -6.34], 'z', 'y', 0.03, mats);
+  addManualValve(pPostFilter, [-0.65, 0.36, -6.37], 'z', 'y', 0.03, mats);
   addInlineFlowMeter(pPostFilter, [0.72, 1.12, -6.22], mats);
   addManualValve(pPostFilter, [0.72, 1.5, -6.22], 'y', 'z', 0.032, mats);
 
@@ -1225,7 +1362,7 @@ export function buildPipingAndSim(
     mats.pipeClean,
     mats
   );
-  addManualValve(pPostFilter, [0.25, 0.36, -6.34], 'z', 'y', 0.03, mats);
+  addManualValve(pPostFilter, [0.25, 0.36, -6.37], 'z', 'y', 0.03, mats);
 
   // 2d. FILTER BACKWASH DRAIN LINE (FT07-A/B Rear Ports Y=+1.72, Z=-7.12 → Exposed North & East Walls
   //     → Vertical Drop tight against South-East Wall/Column at Bridge Trench Boundary Z=-4.22 → Tier-5 → T01-B)
@@ -1269,34 +1406,23 @@ export function buildPipingAndSim(
   addManualValve(pBackwash, [0.25, 1.72, -7.4], 'z', 'y', 0.026, mats);
   addManualValve(pBackwash, [1.89, 1.25, -4.22], 'y', 'z', 0.028, mats);
 
-  // Wall-mounted Inox 304 pipe clamp brackets anchoring the exposed backwash pipe to North & East walls
-  const addWallClamp = (
+  // Standard wall-mounted Inox 304 EPDM-lined pipe clamp brackets anchoring backwash pipe to North & East walls
+  const addBackwashWallClamp = (
     pipePos: [number, number, number],
     pipeAxis: 'x' | 'y' | 'z',
     wallSide: 'north' | 'east',
     wallFaceCoord: number
   ) => {
-    const clamp = addAxisOrientedGroup(pBackwash, pipePos, pipeAxis);
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.03, 12), mats.inox304);
-    clamp.add(ring);
-
+    const r = 0.026;
     if (wallSide === 'north') {
-      const standOff = Math.abs(pipePos[2] - wallFaceCoord);
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, standOff, 8), mats.inox304);
-      strut.rotation.x = Math.PI / 2;
-      strut.position.set(pipePos[0], pipePos[1], (pipePos[2] + wallFaceCoord) * 0.5);
-      pBackwash.add(strut);
-
+      const standoff = Math.max(0.01, Math.abs(pipePos[2] - wallFaceCoord) - r * 1.18 - 0.012);
+      addPipeClamp(pBackwash, pipePos, pipeAxis, r, '-z', mats, standoff);
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.012), mats.castIronPump);
       plate.position.set(pipePos[0], pipePos[1], wallFaceCoord + 0.006);
       pBackwash.add(plate);
     } else {
-      const standOff = Math.abs(wallFaceCoord - pipePos[0]);
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, standOff, 8), mats.inox304);
-      strut.rotation.z = Math.PI / 2;
-      strut.position.set((pipePos[0] + wallFaceCoord) * 0.5, pipePos[1], pipePos[2]);
-      pBackwash.add(strut);
-
+      const standoff = Math.max(0.01, Math.abs(wallFaceCoord - pipePos[0]) - r * 1.18 - 0.012);
+      addPipeClamp(pBackwash, pipePos, pipeAxis, r, 'x', mats, standoff);
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.085, 0.085), mats.castIronPump);
       plate.position.set(wallFaceCoord - 0.006, pipePos[1], pipePos[2]);
       pBackwash.add(plate);
@@ -1304,11 +1430,11 @@ export function buildPipingAndSim(
   };
 
   // North wall brackets (inner face Z = -7.82)
-  [-0.2, 0.78, 1.52].forEach((bx) => addWallClamp([bx, 1.72, -7.68], 'x', 'north', -7.82));
+  [-0.2, 0.78, 1.52].forEach((bx) => addBackwashWallClamp([bx, 1.72, -7.68], 'x', 'north', -7.82));
   // East wall brackets (inner face X = +2.02)
-  [-7.15, -5.95, -4.85].forEach((bz) => addWallClamp([1.89, 1.72, bz], 'z', 'east', 2.02));
+  [-7.15, -5.95, -4.85].forEach((bz) => addBackwashWallClamp([1.89, 1.72, bz], 'z', 'east', 2.02));
   // Vertical drop anchor clamp to SE corner column (West face X = +1.98) + waterproof curb sleeve collar
-  addWallClamp([1.89, 0.72, -4.22], 'y', 'east', 1.98);
+  addBackwashWallClamp([1.89, 0.62, -4.22], 'y', 'east', 1.98);
   const backwashCurbSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 0.032, 14), mats.inox304);
   backwashCurbSleeve.position.set(1.89, 0.136, -4.22);
   pBackwash.add(backwashCurbSleeve);
@@ -1329,9 +1455,12 @@ export function buildPipingAndSim(
     ],
     0.036,
     mats.pipeClean,
-    mats,
-    [0.36, 0.86]
+    mats
   );
+  // Check valve on straight WP07B riser inside T07B manhole + 2 straight-run Trench isolation valves (handwheel up)
+  addCheckValve(pEffluent, [-1.92, -0.96, -1.35], 'y', 0.036, mats);
+  addManualValve(pEffluent, [0.35, -0.3, -2.46], 'x', 'y', 0.036, mats);
+  addManualValve(pEffluent, [5.1, -0.3, -2.46], 'x', 'y', 0.036, mats);
   addCeilingPipeHanger(pEffluent, [-1.92, -0.42, -1.7], 'z', 0.036, mats);
   flowRoutes.push({ curve: effluentCurve, colorHex: 0x06b6d4, speed: 0.4, count: 14, circuit: 'fp07_filter', category: 'clean', pipeId: 'PIPE_EFFLUENT' });
 
@@ -1422,9 +1551,11 @@ export function buildPipingAndSim(
     ],
     0.032,
     mats.pipeAir,
-    mats,
-    [0.18]
+    mats
   );
+  // T02 air flow balancing valve on straight horizontal run inside T02 (270mm clear of North wall & drop elbow)
+  addManualValve(gAir, [0.55, -0.56, -1.82], 'z', 'y', 0.032, mats);
+  addCeilingPipeHanger(gAir, [0.55, -0.56, -1.98], 'z', 0.032, mats);
   flowRoutes.push({ curve: airT02, colorHex: 0xf472b6, speed: 0.58, count: 6, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
 
   // Branch across T02 → T04 MBBR diffusers:
@@ -1447,9 +1578,15 @@ export function buildPipingAndSim(
     ],
     0.032,
     mats.pipeAir,
-    mats,
-    [0.2]
+    mats
   );
+  // T04 air regulating valve directly on straight Technical Trench run (handwheel facing UP toward trench grate!)
+  addManualValve(gAir, [1.79, -0.375, -2.69], 'x', 'y', 0.032, mats);
+  // Standard Inox 304 ceiling drop-rod hangers supporting T04 air line & wave valley between RAS and NITRATE crossings
+  addCeilingPipeHanger(gAir, [2.1, -0.48, -1.78], 'z', 0.032, mats);
+  addCeilingPipeHanger(gAir, [2.1, -0.48, -0.55], 'z', 0.032, mats);
+  addCeilingPipeHanger(gAir, [2.1, -0.64, 0.45], 'z', 0.032, mats);
+  addCeilingPipeHanger(gAir, [2.1, -0.48, 0.96], 'z', 0.032, mats);
   flowRoutes.push({ curve: airT04, colorHex: 0xf472b6, speed: 0.58, count: 8, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
 
   // Branch D25 West along trench to T06 sludge digestion diffuser:
@@ -1471,14 +1608,20 @@ export function buildPipingAndSim(
     ],
     0.02,
     mats.pipeAir,
-    mats,
-    [0.44]
+    mats
   );
+  // T06 air regulating valve directly on straight Technical Trench run (370mm East of elbow, handwheel UP!)
+  addManualValve(gAir, [-2.35, -0.375, -2.69], 'x', 'y', 0.02, mats);
+  // Standard ceiling drop-rod hangers flanking the SLUDGE_01A wave crossing & T07A span
+  addCeilingPipeHanger(gAir, [-2.72, -0.48, -1.35], 'z', 0.02, mats);
+  addCeilingPipeHanger(gAir, [-2.72, -0.48, 0.22], 'z', 0.02, mats);
+  addCeilingPipeHanger(gAir, [-2.72, -0.48, 0.88], 'z', 0.02, mats);
 
   // =========================================================================
   // 4. ODOR EXTRACTION & SUB-SLAB TANK VENTILATION (100% CLOSED-LOOP → QH → BH)
   //    Tier G2 inside tanks (Y = -0.58..-0.62) detouring cleanly UNDER all straight water pipes,
   //    transitioning to Tier-4 Trench Collector (Z=-2.99, Y=-0.49) via 45° elbows & sanitary tees!
+  //    ALL odor branch balancing dampers aligned cleanly in the grated Technical Trench (Z=-2.72, handwheel UP)!
   // =========================================================================
 
   // Main suction route (West segment: T01-A/B → Trench Tier 4 Z=-2.99, Y=-0.49 → Bridge X=+1.84 → QH Fan)
@@ -1497,6 +1640,8 @@ export function buildPipingAndSim(
     mats.pipeOdor,
     mats
   );
+  // T01-A/B odor balancing damper directly inside grated Technical Trench (270mm South of -2.99 elbow!)
+  addManualValve(gOdor, [-4.9, -0.49, -2.72], 'z', 'y', 0.042, mats);
   flowRoutes.push({ curve: odorMainCurve, colorHex: 0xc084fc, speed: 0.44, count: 14, circuit: 'odor_chem', category: 'odor', pipeId: 'PIPE_ODOR' });
 
   // East odor collector extension (T03 → joins main collector cleanly at Sanitary Tee X=+1.84)
@@ -1510,9 +1655,10 @@ export function buildPipingAndSim(
     ],
     0.048,
     mats.pipeOdor,
-    mats,
-    [0.35]
+    mats
   );
+  // T03 odor balancing damper on straight Trench collector (550mm West of 4.20 elbow, handwheel UP!)
+  addManualValve(gOdor, [3.65, -0.49, -2.99], 'x', 'y', 0.044, mats);
 
   // Manual balancing damper on QH suction duct + low-point condensate drain stub
   addManualValve(gOdor, [1.84, 0.36, -4.72], 'z', 'y', 0.046, mats);
@@ -1551,10 +1697,11 @@ export function buildPipingAndSim(
     ],
     0.032,
     mats.pipeOdor,
-    mats,
-    [0.74]
+    mats
   );
   addPipeTee(gOdor, [-3.28, -0.49, -2.99], 'x', 'z', 0.048, 0.032, mats.pipeOdor);
+  // T06/T07A odor balancing damper centered on straight Trench run (Z=-2.84: 150mm clear of air header & odor tee!)
+  addManualValve(gOdor, [-3.28, -0.49, -2.84], 'z', 'y', 0.032, mats);
   // T07A headspace suction stub tying into the shared X=-3.28 branch via Sanitary Tee
   addPipeTee(gOdor, [-3.28, -0.6, -1.78], 'z', '-y', 0.032, 0.026, mats.pipeOdor);
   addSubSlabVentIntake(gOdor, -3.28, -1.78, mats, -0.76);
@@ -1584,10 +1731,11 @@ export function buildPipingAndSim(
       ],
       0.028,
       mats.pipeOdor,
-      mats,
-      [0.68]
+      mats
     );
     addPipeTee(gOdor, [ox, -0.49, -2.99], 'x', 'z', 0.048, 0.028, mats.pipeOdor);
+    // Odor balancing damper aligned on straight grated Technical Trench run (Z=-2.84: 150mm clear of air header & odor tee!)
+    addManualValve(gOdor, [ox, -0.49, -2.84], 'z', 'y', 0.028, mats);
   });
 
   // T04 & T05 South-row closed-loop odor suction branches:
@@ -1609,11 +1757,19 @@ export function buildPipingAndSim(
       ],
       0.028,
       mats.pipeOdor,
-      mats,
-      [0.74]
+      mats
     );
     addPipeTee(gOdor, [ox, -0.49, -2.99], 'x', 'z', 0.048, 0.028, mats.pipeOdor);
+    // Odor balancing damper aligned on straight grated Technical Trench run (Z=-2.84: 150mm clear of air header & odor tee!)
+    addManualValve(gOdor, [ox, -0.49, -2.84], 'z', 'y', 0.028, mats);
+    // Standard Inox 304 ceiling drop-rod pipe hangers supporting South-row odor branches inside T02 & T04/T05
+    addCeilingPipeHanger(gOdor, [ox, -0.49, -1.2], 'z', 0.028, mats);
+    addCeilingPipeHanger(gOdor, [ox, oy, ox < 1 ? 0.72 : 1.25], 'z', 0.028, mats);
   });
+  // Standard ceiling drop-rod pipe hangers on West odor trunk (T01-A/B) & T06/T07A branch
+  addCeilingPipeHanger(gOdor, [-4.9, -0.49, -0.7], 'z', 0.048, mats);
+  addCeilingPipeHanger(gOdor, [-3.28, -0.6, -0.8], 'z', 0.032, mats);
+  addCeilingPipeHanger(gOdor, [-3.28, -0.6, 0.92], 'z', 0.032, mats);
 
   // =========================================================================
   // 5. FOUR COMPLETELY INDEPENDENT CHEMICAL DOSING LINES (ĐL-01..04 — ZERO MERGING!)
@@ -1720,6 +1876,12 @@ export function buildPipingAndSim(
   flowRoutes.push({ curve: chem2, colorHex: 0x2dd4bf, speed: 0.32, count: 7, circuit: 'odor_chem', category: 'chemical', pipeId: 'PIPE_CHEM_CHLORINE' });
   addChemColorBand(pChemChlorine, [-1.05, 0.65, -4.46], 'x', 0x14b8a6);
   addChemColorBand(pChemChlorine, [1.14, 0.22, -4.28], 'y', 0x14b8a6);
+  // Standard Inox 304 ceiling hangers anchoring the 4 independent Tier-C chemical lines under tank cover slab (-0.25)
+  addCeilingPipeHanger(pChemMolasses, [4.48, -0.31, -1.85], 'z', 0.014, mats);
+  addCeilingPipeHanger(pChemPac, [1.16, -0.31, -1.1], 'z', 0.014, mats);
+  addCeilingPipeHanger(pChemPac, [1.16, -0.31, 0.45], 'z', 0.014, mats);
+  addCeilingPipeHanger(pChemNa2co3, [1.8, -0.31, -1.1], 'z', 0.014, mats);
+  addCeilingPipeHanger(pChemChlorine, [-1.54, -0.31, -1.65], 'z', 0.014, mats);
 
   // Overhead Chlorine Branch to Odor Scrubber BH Sump (lifted to Y=+2.12 — 100% CLEAR WALKWAY!)
   addPipeTee(pChemChlorine, [1.06, 0.65, -4.46], 'x', 'y', 0.014, 0.014, mats.pipeChem);
@@ -1785,17 +1947,10 @@ export function buildPipingAndSim(
     mats
   );
 
-  // Inox 304 wall-mount standoff brackets anchoring the red electrical trunk to the South trench wall (Z=-2.42)
+  // Standard Inox 304 EPDM-lined wall-mount pipe clamp brackets anchoring 380V electrical trunk to South trench wall (Z=-2.42)
   [-4.8, -3.75, -1.1, 0.65, 2.05, 3.35, 4.65].forEach((bx) => {
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.028, 12), mats.inox304);
-    collar.rotation.z = Math.PI / 2;
-    collar.position.set(bx, ELEC_TRUNK_Y, ELEC_TRUNK_Z);
-    gElectrical.add(collar);
-
-    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.056, 8), mats.inox304);
-    strut.rotation.x = Math.PI / 2;
-    strut.position.set(bx, ELEC_TRUNK_Y, -2.45);
-    gElectrical.add(strut);
+    const standoff = Math.max(0.008, -2.425 - (ELEC_TRUNK_Z + 0.034 * 1.18));
+    addPipeClamp(gElectrical, [bx, ELEC_TRUNK_Y, ELEC_TRUNK_Z], 'x', 0.034, 'z', mats, standoff);
 
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.068, 0.01), mats.castIronPump);
     plate.position.set(bx, ELEC_TRUNK_Y, -2.425);
@@ -2894,7 +3049,7 @@ export function buildPipingAndSim(
 
   // 7i. Inter-Tank Hydraulic Flow Particle Paths (T01 -> T02 -> T03 -> T04 -> T05 -> T07A, NO3, RAS/WAS, Bypass & Backwash)
   interface HydraulicPathSpec {
-    curve: THREE.CatmullRomCurve3;
+    curve: THREE.Curve<THREE.Vector3>;
     colorHex: number;
     speed: number;
     trains: number;
@@ -3156,7 +3311,7 @@ export function buildPipingAndSim(
   // 7j. High-Density Inter-Basin Wastewater Flow Particle System (T01 -> T02 -> T03 -> T04 -> T05 -> T07A + NO3, RAS/WAS, Bypass & Backwash)
   // Pre-baked curve frame LUT (64 samples/stream) enables 1,700+ swirling droplets at 60fps with zero GC allocations.
   interface FlowStreamSpec {
-    curve: THREE.CatmullRomCurve3;
+    curve: THREE.Curve<THREE.Vector3>;
     startHex: number;
     endHex: number;
     speed: number;

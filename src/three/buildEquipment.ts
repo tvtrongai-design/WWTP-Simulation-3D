@@ -15,7 +15,11 @@ export interface EquipmentBuildResult {
   labelAnchors: { id: string; code: string; subLabel: string; pos: THREE.Vector3 }[];
 }
 
-function createSubmersiblePump(mats: MaterialLibrary, scale = 1.0): THREE.Group {
+function createSubmersiblePump(
+  mats: MaterialLibrary,
+  scale = 1.0,
+  railZOffset = -0.145
+): THREE.Group {
   const g = new THREE.Group();
   // 1. Cast-iron suction base strainer
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.09, 14), mats.castIronPump);
@@ -40,10 +44,22 @@ function createSubmersiblePump(mats: MaterialLibrary, scale = 1.0): THREE.Group 
   const elbow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.09), mats.castIronPump);
   elbow.position.set(0.15, 0.15, 0);
   g.add(elbow);
-  // 6. Stainless guide rail pole
-  const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 3.25, 8), mats.inox304);
-  rail.position.set(0.19, 1.65, 0);
-  g.add(rail);
+  // 6. Twin parallel stainless auto-coupling lifting guide rails offset behind pump centerline
+  //    (strictly clear of the shared discharge riser & horizontal tank pipes!)
+  [-0.042, 0.042].forEach((rx) => {
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 3.15, 8), mats.inox304);
+    rail.position.set(rx, 1.6, railZOffset);
+    g.add(rail);
+  });
+  const topYoke = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.025, 0.032), mats.inox304);
+  topYoke.position.set(0, 3.17, railZOffset);
+  g.add(topYoke);
+  const baseShoe = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.035, Math.abs(railZOffset) + 0.04),
+    mats.castIronPump
+  );
+  baseShoe.position.set(0, 0.035, railZOffset * 0.5);
+  g.add(baseShoe);
 
   g.scale.setScalar(scale);
   return g;
@@ -583,9 +599,9 @@ export function buildEquipment(mats: MaterialLibrary): EquipmentBuildResult {
     tankEquipGroup.add(p);
   });
 
-  // T05: 02x WP05-A/B RAS/WAS sludge pumps in center pyramid hopper
+  // T05: 02x WP05-A/B RAS/WAS sludge pumps in center pyramid hopper (guide rails on open South side +0.30 clear of D500 stilling well & conduits)
   [-0.48, -0.12].forEach((px) => {
-    const p = createSubmersiblePump(mats, 0.9);
+    const p = createSubmersiblePump(mats, 0.9, 0.3);
     p.position.set(px, TANK_FLOOR_Y, 1.1);
     tankEquipGroup.add(p);
   });

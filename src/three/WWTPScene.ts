@@ -2426,8 +2426,9 @@ export class WWTPSceneController {
       const normSlope = maxSlope > 0 ? THREE.MathUtils.clamp(dDepth / maxSlope, -1, 1) : 0;
       const diurnal = Math.sin(simT * 0.14 + 1.05) * 0.36;
       const rawInflow = THREE.MathUtils.clamp(3.16 + normSlope * 1.38 + diurnal, 1.42, 4.86);
-      this.t02InflowM3h = rawInflow * this.simActiveFactor;
-      this.t02OutflowM3h = 2.2 * this.simActiveFactor;
+      const speedScale = Math.max(0, this.simSpeed);
+      this.t02InflowM3h = rawInflow * speedScale * this.simActiveFactor;
+      this.t02OutflowM3h = 2.2 * speedScale * this.simActiveFactor;
       this.t02Accumulating = this.t02InflowM3h >= this.t02OutflowM3h;
     }
 

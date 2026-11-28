@@ -47,6 +47,51 @@ export interface TankBuildResult {
   dispose: () => void;
 }
 
+/**
+ * Builds an extruded 3D 90° V-notch sawtooth weir plate (Tấm máng răng cưa Inox 304).
+ * Local X spans [-length/2, +length/2]; Y=0 is plate bottom, Y=baseH is V-notch valley,
+ * Y=baseH+toothDepth is serrated tooth crest; centered along local Z.
+ */
+function createSawtoothWeirPlateGeometry(
+  length: number,
+  baseH: number,
+  toothPitch: number,
+  toothDepth: number,
+  thickness: number
+): THREE.ExtrudeGeometry {
+  const count = Math.max(4, Math.round(length / toothPitch));
+  const actualPitch = length / count;
+  const crestHalf = actualPitch * 0.075;
+  const topY = baseH + toothDepth;
+  const halfLen = length / 2;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfLen, 0);
+  shape.lineTo(halfLen, 0);
+  shape.lineTo(halfLen, topY);
+
+  for (let i = count - 1; i >= 0; i--) {
+    const x0 = -halfLen + i * actualPitch;
+    const x1 = x0 + actualPitch;
+    const xMid = (x0 + x1) * 0.5;
+    shape.lineTo(x1 - crestHalf, topY);
+    shape.lineTo(xMid, baseH);
+    shape.lineTo(x0 + crestHalf, topY);
+  }
+
+  shape.lineTo(-halfLen, topY);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+    curveSegments: 1,
+  });
+  geo.translate(0, 0, -thickness / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function addBoxWithEdges(
   parent: THREE.Group,
   w: number,
@@ -566,7 +611,18 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
         );
     };
 
-    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    // For T05 (vertical clarifier with perimeter hollow U-channel sawtooth launder),
+    // omit the top cap of the volume box so the recessed hollow launder stays crystal-clear
+    // while surfMesh renders the wavy water surface bounded right at the V-notch weir plates.
+    const isT05Clarifier = tank.id === 'T05';
+    let waterVolumeMat: THREE.Material | THREE.Material[] = waterMat;
+    if (isT05Clarifier) {
+      const hiddenTopMat = new THREE.MeshBasicMaterial({ visible: false });
+      disposableMats.push(hiddenTopMat);
+      waterVolumeMat = [waterMat, waterMat, hiddenTopMat, waterMat, waterMat, waterMat];
+    }
+
+    const waterMesh = new THREE.Mesh(waterGeo, waterVolumeMat);
     waterMesh.position.set(cx, TANK_FLOOR_Y + 0.02, cz);
     waterMesh.renderOrder = 2;
     waterGroup.add(waterMesh);
@@ -574,9 +630,15 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
     disposableMats.push(waterMat);
 
     // Subdivided PBR water surface with GPU vertex waves + dynamic normal perturbation + caustics
-    const segX = Math.max(14, Math.round(w * 7));
-    const segZ = Math.max(14, Math.round(d * 7));
-    const surfGeo = new THREE.PlaneGeometry(w - 0.05, d - 0.05, segX, segZ);
+    // In T05, trim water surface cleanly to the North/West/South sawtooth weir inner faces
+    // (North Z=+0.305, West X=-1.095, South Z=+1.895, East tank wall X=+0.675)
+    const surfW = isT05Clarifier ? w - 0.23 : w - 0.05;
+    const surfD = isT05Clarifier ? d - 0.41 : d - 0.05;
+    const surfCenterX = isT05Clarifier ? cx + 0.09 : cx;
+    const surfCenterZ = cz;
+    const segX = Math.max(14, Math.round(surfW * 7));
+    const segZ = Math.max(14, Math.round(surfD * 7));
+    const surfGeo = new THREE.PlaneGeometry(surfW, surfD, segX, segZ);
     surfGeo.rotateX(-Math.PI / 2);
 
     const surfMat = new THREE.MeshStandardMaterial({
@@ -658,14 +720,14 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
     };
 
     const surfMesh = new THREE.Mesh(surfGeo, surfMat);
-    surfMesh.position.set(cx, waterTopY, cz);
+    surfMesh.position.set(surfCenterX, waterTopY, surfCenterZ);
     surfMesh.renderOrder = 3;
     waterGroup.add(surfMesh);
     disposableGeos.push(surfGeo);
     disposableMats.push(surfMat);
 
-    // Crisp waterline meniscus rim tracking water height against concrete walls
-    const rimPlaneGeo = new THREE.PlaneGeometry(w - 0.04, d - 0.04);
+    // Crisp waterline meniscus rim tracking water height against concrete walls (or T05 weir plates)
+    const rimPlaneGeo = new THREE.PlaneGeometry(surfW + 0.008, surfD + 0.008);
     rimPlaneGeo.rotateX(-Math.PI / 2);
     const rimGeo = new THREE.EdgesGeometry(rimPlaneGeo);
     rimPlaneGeo.dispose();
@@ -676,7 +738,7 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
       opacity: 0.78,
     });
     const rimMesh = new THREE.LineSegments(rimGeo, rimMat);
-    rimMesh.position.set(cx, waterTopY + 0.008, cz);
+    rimMesh.position.set(surfCenterX, waterTopY + 0.008, surfCenterZ);
     rimMesh.renderOrder = 4;
     waterGroup.add(rimMesh);
     disposableGeos.push(rimGeo);
@@ -730,38 +792,338 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
       wellTube.position.set(cx, wellTopY - 0.6, cz);
       wellGroup.add(wellTube);
 
-      // 4 stainless support arms anchoring central well to walls
-      const arm1 = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.04, 0.05), mats.inox304);
-      arm1.position.set(cx, wellTopY - 0.04, cz);
-      wellGroup.add(arm1);
-      const arm2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, d - 0.08), mats.inox304);
-      arm2.position.set(cx, wellTopY - 0.04, cz);
-      wellGroup.add(arm2);
+      // 4 radial 45° diagonal Inox 304 support struts anchoring outer wall of D500 stilling well (r = 0.25)
+      // strictly clear of PIPE_T04_T05 (Z = +1.10), PIPE_RAS (X = -0.30, Z = +0.56), and PIPE_T05_T07A (Y = -0.96)
+      const diagLen = 0.72;
+      const diagMidR = 0.25 + diagLen * 0.5;
+      const strutY = wellTopY - 0.02;
+      [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75].forEach((ang) => {
+        const strut = new THREE.Mesh(new THREE.BoxGeometry(diagLen, 0.036, 0.042), mats.inox304);
+        strut.position.set(cx + Math.cos(ang) * diagMidR, strutY, cz + Math.sin(ang) * diagMidR);
+        strut.rotation.y = -ang;
+        wellGroup.add(strut);
+      });
 
-      // Perimeter sawtooth collection launder (Máng răng cưa) along North/West edges of T05
-      const launderH = 0.18;
-      const launderW = 0.16;
-      const northLaunder = new THREE.Mesh(
-        new THREE.BoxGeometry(w - 0.12, launderH, launderW),
+      // Welded Inox 304 flanged inlet nozzle collar on East wall of D500 stilling well receiving PIPE_T04_T05 (D114)
+      const inletCollar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.078, 0.078, 0.045, 16),
         mats.inox304
       );
-      northLaunder.position.set(cx, waterTopY - 0.04, tank.zMin + launderW / 2 + 0.04);
-      wellGroup.add(northLaunder);
+      inletCollar.rotation.z = Math.PI / 2;
+      inletCollar.position.set(cx + 0.25, -0.87, cz);
+      wellGroup.add(inletCollar);
 
-      const westLaunder = new THREE.Mesh(
-        new THREE.BoxGeometry(launderW, launderH, d - 0.24),
-        mats.inox304
-      );
-      westLaunder.position.set(tank.xMin + launderW / 2 + 0.04, waterTopY - 0.04, cz);
-      wellGroup.add(westLaunder);
+      // =========================================================================
+      // 3-SIDED HOLLOW U-CHANNEL PERIMETER COLLECTION LAUNDER + EXTRUDED 90° V-NOTCH
+      // SAWTOOTH WEIR PLATES (Máng thu nước răng cưa chữ V 90° Inox 304)
+      // Runs continuously along North, West, and South walls draining to NW outlet
+      // (PIPE_T05_T07A at [-1.18, -0.96, 0.28]), strictly clear of East feed pipe
+      // PIPE_T04_T05 (Z=1.10), 4 diagonal stilling-well struts, PIPE_RAS, and PIPE_ODOR.
+      // =========================================================================
+      const wallGap = 0.015;
+      const launderW = 0.18;
+      const wallT = 0.012;
+      const floorT = 0.014;
 
-      // Baffle plate / weir teeth visual trim
-      const weirTrim = new THREE.Mesh(
-        new THREE.BoxGeometry(w - 0.14, 0.035, 0.02),
-        mats.pipeClean
+      const xWestOuter = tank.xMin + wallGap + wallT * 0.5;          // -1.279 (outer face -1.285)
+      const xWestInner = tank.xMin + wallGap + launderW - wallT * 0.5; // -1.111 (inner face -1.105)
+      const zNorthOuter = tank.zMin + wallGap + wallT * 0.5;         // +0.121 (outer face +0.115)
+      const zNorthInner = tank.zMin + wallGap + launderW - wallT * 0.5; // +0.289 (inner face +0.295)
+      const zSouthOuter = tank.zMax - wallGap - wallT * 0.5;         // +2.079 (outer face +2.085)
+      const zSouthInner = tank.zMax - wallGap - launderW + wallT * 0.5; // +1.911 (inner face +1.905)
+      const xEastEnd = tank.xMax - 0.04;                             // +0.660
+
+      const troughFloorY = waterTopY - 0.148;                        // -1.098
+      const troughBotY = troughFloorY - floorT * 0.5;                // -1.105
+      const outerWallTopY = waterTopY + 0.072;                       // -0.878 (+72mm above water)
+      const outerWallH = outerWallTopY - troughBotY;
+      const outerWallMidY = (troughBotY + outerWallTopY) * 0.5;
+
+      const innerWallTopY = waterTopY + 0.006;                       // -0.944 (flush with V-notch valleys)
+      const innerWallH = innerWallTopY - troughBotY;
+      const innerWallMidY = (troughBotY + innerWallTopY) * 0.5;
+
+      // Dedicated high-contrast brushed Inox 304 materials & crisp CAD edge lines
+      const troughInoxMat = new THREE.MeshStandardMaterial({
+        color: 0xdbe4ee,
+        roughness: 0.28,
+        metalness: 0.68,
+      });
+      const weirPlateInoxMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.22,
+        metalness: 0.78,
+      });
+      const clampBarMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        roughness: 0.35,
+        metalness: 0.72,
+      });
+      const troughWaterMat = new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        roughness: 0.1,
+        metalness: 0.16,
+        transparent: true,
+        opacity: 0.8,
+      });
+      const weirCascadeMat = new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc,
+        roughness: 0.08,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.52,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const weirEdgeMat = new THREE.LineBasicMaterial({
+        color: 0x0f172a,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const troughEdgeMat = new THREE.LineBasicMaterial({
+        color: 0x334155,
+        transparent: true,
+        opacity: 0.58,
+      });
+      disposableMats.push(
+        troughInoxMat,
+        weirPlateInoxMat,
+        clampBarMat,
+        troughWaterMat,
+        weirCascadeMat,
+        weirEdgeMat,
+        troughEdgeMat
       );
-      weirTrim.position.set(cx, waterTopY + 0.06, tank.zMin + launderW + 0.04);
-      wellGroup.add(weirTrim);
+
+      const addTrackedBox = (
+        bw: number,
+        bh: number,
+        bd: number,
+        bx: number,
+        by: number,
+        bz: number,
+        mat: THREE.Material,
+        withEdges = false,
+        edgeMatToUse = troughEdgeMat
+      ) => {
+        const g = new THREE.BoxGeometry(bw, bh, bd);
+        disposableGeos.push(g);
+        const m = new THREE.Mesh(g, mat);
+        m.position.set(bx, by, bz);
+        wellGroup.add(m);
+        if (withEdges) {
+          const eg = new THREE.EdgesGeometry(g);
+          disposableGeos.push(eg);
+          const el = new THREE.LineSegments(eg, edgeMatToUse);
+          el.position.set(bx, by, bz);
+          el.renderOrder = 5;
+          wellGroup.add(el);
+        }
+        return m;
+      };
+
+      // Span dimensions for North, South, and West hollow U-trough channels
+      const xOuterLeft = xWestOuter - wallT * 0.5;                   // -1.285
+      const nsTotalLen = xEastEnd - xOuterLeft;                      // 1.945 m (includes NW/SW corners)
+      const nsTotalCx = (xOuterLeft + xEastEnd) * 0.5;
+      const nsInnerLen = xEastEnd - (xWestInner + wallT * 0.5);      // 1.765 m
+      const nsInnerCx = (xWestInner + wallT * 0.5 + xEastEnd) * 0.5;
+
+      const zOuterNorth = zNorthOuter - wallT * 0.5;                 // +0.115
+      const zOuterSouth = zSouthOuter + wallT * 0.5;                 // +2.085
+      const westFullLen = zOuterSouth - zOuterNorth;                 // 1.970 m
+      const westInnerLen = (zSouthInner - wallT * 0.5) - (zNorthInner + wallT * 0.5); // 1.610 m
+      const westCenterX = (xOuterLeft + xWestInner + wallT * 0.5) * 0.5; // -1.195
+      const northCenterZ = (zOuterNorth + zNorthInner + wallT * 0.5) * 0.5; // +0.205
+      const southCenterZ = (zSouthInner - wallT * 0.5 + zOuterSouth) * 0.5; // +1.995
+
+      // 1. Hollow U-channel floors (North, South, and connecting West trough)
+      addTrackedBox(nsTotalLen, floorT, launderW, nsTotalCx, troughFloorY, northCenterZ, troughInoxMat, true);
+      addTrackedBox(nsTotalLen, floorT, launderW, nsTotalCx, troughFloorY, southCenterZ, troughInoxMat, true);
+      addTrackedBox(launderW, floorT, westInnerLen, westCenterX, troughFloorY, cz, troughInoxMat, true);
+
+      // 2. Outer back walls (tall splash-guard walls near concrete perimeter)
+      addTrackedBox(nsTotalLen, outerWallH, wallT, nsTotalCx, outerWallMidY, zNorthOuter, troughInoxMat, true);
+      addTrackedBox(nsTotalLen, outerWallH, wallT, nsTotalCx, outerWallMidY, zSouthOuter, troughInoxMat, true);
+      addTrackedBox(wallT, outerWallH, westFullLen, xWestOuter, outerWallMidY, cz, troughInoxMat, true);
+
+      // East end-cap plates sealing the hollow North & South launder ends cleanly
+      addTrackedBox(wallT, outerWallH, launderW, xEastEnd - wallT * 0.5, outerWallMidY, northCenterZ, troughInoxMat, true);
+      addTrackedBox(wallT, outerWallH, launderW, xEastEnd - wallT * 0.5, outerWallMidY, southCenterZ, troughInoxMat, true);
+
+      // 3. Inner weir-backing trough walls (top flush with V-notch valleys at waterTopY + 0.006)
+      addTrackedBox(nsInnerLen, innerWallH, wallT, nsInnerCx, innerWallMidY, zNorthInner, troughInoxMat);
+      addTrackedBox(nsInnerLen, innerWallH, wallT, nsInnerCx, innerWallMidY, zSouthInner, troughInoxMat);
+      addTrackedBox(wallT, innerWallH, westInnerLen, xWestInner, innerWallMidY, cz, troughInoxMat);
+
+      // Inner corner stainless angle posts joining North/West and West/South inner walls
+      const cornerPostH = (waterTopY + 0.064) - troughBotY;
+      const cornerPostMidY = troughBotY + cornerPostH * 0.5;
+      addTrackedBox(0.018, cornerPostH, 0.018, xWestInner, cornerPostMidY, zNorthInner, weirPlateInoxMat, true, weirEdgeMat);
+      addTrackedBox(0.018, cornerPostH, 0.018, xWestInner, cornerPostMidY, zSouthInner, weirPlateInoxMat, true, weirEdgeMat);
+
+      // 4. Recessed collected clear-effluent water stream flowing inside the hollow U-trough
+      //    (76 mm below basin waterline to clearly show hydraulic drop over V-notches!)
+      const troughWaterH = 0.065;
+      const troughWaterY = troughFloorY + floorT * 0.5 + troughWaterH * 0.5;
+      const innerCavityW = launderW - wallT * 2 - 0.004;
+      const nsWaterLen = xEastEnd - wallT - (xWestOuter + wallT * 0.5) - 0.004;
+      const nsWaterCx = (xWestOuter + wallT * 0.5 + xEastEnd - wallT) * 0.5;
+      const westWaterLen = (zSouthInner - wallT * 0.5) - (zNorthInner + wallT * 0.5) + 0.01;
+      const nWater = addTrackedBox(nsWaterLen, troughWaterH, innerCavityW, nsWaterCx, troughWaterY, northCenterZ, troughWaterMat);
+      const sWater = addTrackedBox(nsWaterLen, troughWaterH, innerCavityW, nsWaterCx, troughWaterY, southCenterZ, troughWaterMat);
+      const wWater = addTrackedBox(innerCavityW, troughWaterH, westWaterLen, westCenterX, troughWaterY, cz, troughWaterMat);
+      nWater.renderOrder = 3;
+      sWater.renderOrder = 3;
+      wWater.renderOrder = 3;
+
+      // 5. Extruded 90° V-notch Sawtooth Weir Plates (49 crisp V-notches protruding +62mm above water!)
+      const weirBaseH = 0.075;
+      const weirPitch = 0.105;
+      const weirDepth = 0.056;
+      const weirPlateT = 0.01;
+      const weirBottomY = innerWallTopY - weirBaseH; // valleys at innerWallTopY, peaks at waterTopY + 0.062
+
+      const addSawtoothWeirSegment = (
+        len: number,
+        px: number,
+        pz: number,
+        rotY: number,
+        cascadeOffsetX: number,
+        cascadeOffsetZ: number,
+        cascadeTiltLocalX: number
+      ) => {
+        const weirGeo = createSawtoothWeirPlateGeometry(len, weirBaseH, weirPitch, weirDepth, weirPlateT);
+        disposableGeos.push(weirGeo);
+        const weirMesh = new THREE.Mesh(weirGeo, weirPlateInoxMat);
+        weirMesh.position.set(px, weirBottomY, pz);
+        weirMesh.rotation.y = rotY;
+        weirMesh.renderOrder = 4;
+        wellGroup.add(weirMesh);
+
+        // Razor-sharp dark-slate CAD outline tracing every 90° V-notch silhouette
+        const weirEdgesGeo = new THREE.EdgesGeometry(weirGeo, 15);
+        disposableGeos.push(weirEdgesGeo);
+        const weirEdges = new THREE.LineSegments(weirEdgesGeo, weirEdgeMat);
+        weirEdges.position.copy(weirMesh.position);
+        weirEdges.rotation.copy(weirMesh.rotation);
+        weirEdges.renderOrder = 5;
+        wellGroup.add(weirEdges);
+
+        // Bolted stainless clamping bar + hex fastener heads along lower weir plate
+        const barGeo = new THREE.BoxGeometry(len - 0.02, 0.016, 0.008);
+        disposableGeos.push(barGeo);
+        const barMesh = new THREE.Mesh(barGeo, clampBarMat);
+        const isAlongZ = Math.abs(rotY) > 0.5;
+        barMesh.position.set(
+          px + (isAlongZ ? (px < cx ? 0.006 : -0.006) : 0),
+          waterTopY - 0.028,
+          pz + (isAlongZ ? 0 : (pz < cz ? 0.006 : -0.006))
+        );
+        barMesh.rotation.y = rotY;
+        wellGroup.add(barMesh);
+
+        const boltCount = Math.max(4, Math.floor(len / 0.24));
+        const boltGeo = new THREE.BoxGeometry(0.012, 0.012, 0.012);
+        disposableGeos.push(boltGeo);
+        for (let b = 0; b < boltCount; b++) {
+          const offset = -len * 0.44 + (len * 0.88 * b) / Math.max(1, boltCount - 1);
+          const bolt = new THREE.Mesh(boltGeo, weirPlateInoxMat);
+          bolt.position.set(
+            barMesh.position.x + (isAlongZ ? 0 : offset),
+            barMesh.position.y,
+            barMesh.position.z + (isAlongZ ? offset : 0)
+          );
+          wellGroup.add(bolt);
+        }
+
+        // Translucent cascading water sheet spilling from V-notch valleys into recessed U-trough
+        const cascGeo = new THREE.PlaneGeometry(len - 0.03, 0.072);
+        disposableGeos.push(cascGeo);
+        const cascMesh = new THREE.Mesh(cascGeo, weirCascadeMat);
+        cascMesh.position.set(px + cascadeOffsetX, waterTopY - 0.032, pz + cascadeOffsetZ);
+        cascMesh.rotation.order = 'YXZ';
+        cascMesh.rotation.set(cascadeTiltLocalX, rotY, 0);
+        cascMesh.renderOrder = 4;
+        wellGroup.add(cascMesh);
+      };
+
+      // North V-notch weir plate (17 teeth)
+      addSawtoothWeirSegment(
+        nsInnerLen,
+        nsInnerCx,
+        zNorthInner + wallT * 0.5 + weirPlateT * 0.5,
+        0,
+        0,
+        -0.028,
+        +0.38
+      );
+      // South V-notch weir plate (17 teeth)
+      addSawtoothWeirSegment(
+        nsInnerLen,
+        nsInnerCx,
+        zSouthInner - wallT * 0.5 - weirPlateT * 0.5,
+        0,
+        0,
+        +0.028,
+        -0.38
+      );
+      // West V-notch weir plate (15 teeth)
+      addSawtoothWeirSegment(
+        westInnerLen,
+        xWestInner + wallT * 0.5 + weirPlateT * 0.5,
+        cz,
+        Math.PI / 2,
+        -0.028,
+        0,
+        +0.38
+      );
+
+      // 6. NW Corner Effluent Outlet Nozzle Flange connecting hollow U-trough to PIPE_T05_T07A ([-1.18, -0.96, 0.28])
+      const outletFlangeGeo = new THREE.CylinderGeometry(0.076, 0.076, 0.024, 18);
+      disposableGeos.push(outletFlangeGeo);
+      const outletFlange = new THREE.Mesh(outletFlangeGeo, clampBarMat);
+      outletFlange.rotation.x = Math.PI / 2;
+      outletFlange.position.set(-1.18, -0.96, zNorthOuter);
+      wellGroup.add(outletFlange);
+
+      // 7. Wall-mounted Inox 304 L-brackets supporting the suspended hollow U-trough under floor
+      const bracketY = troughBotY - 0.055;
+      [-0.85, -0.22, 0.42].forEach((bx) => {
+        addTrackedBox(0.024, 0.11, 0.15, bx, bracketY, northCenterZ - 0.015, clampBarMat);
+        addTrackedBox(0.024, 0.11, 0.15, bx, bracketY, southCenterZ + 0.015, clampBarMat);
+      });
+      [0.58, 1.10, 1.62].forEach((bz) => {
+        addTrackedBox(0.15, 0.11, 0.024, westCenterX - 0.015, bracketY, bz, clampBarMat);
+      });
+
+      // 8. Low-profile Semi-Submerged Inox 304 Scum Baffle (Tấm chắn váng bùn nổi)
+      //    Offset 56mm inward from sawtooth weir; top sits at waterTopY + 0.020 (42mm BELOW sawtooth peaks!)
+      //    so it never obscures the 90° V-notch teeth while staying 54mm clear of diagonal well struts.
+      const baffleOffset = 0.056;
+      const baffleH = 0.105;
+      const baffleMidY = waterTopY - 0.032; // spans waterTopY - 0.085 .. waterTopY + 0.020
+      const baffleT = 0.007;
+      const zNorthBaffle = zNorthInner + wallT * 0.5 + weirPlateT + baffleOffset;
+      const zSouthBaffle = zSouthInner - wallT * 0.5 - weirPlateT - baffleOffset;
+      const xWestBaffle = xWestInner + wallT * 0.5 + weirPlateT + baffleOffset;
+      const nsBaffleLen = xEastEnd - xWestBaffle;
+      const nsBaffleCx = (xWestBaffle + xEastEnd) * 0.5;
+      const westBaffleLen = zSouthBaffle - zNorthBaffle;
+
+      addTrackedBox(nsBaffleLen, baffleH, baffleT, nsBaffleCx, baffleMidY, zNorthBaffle, troughInoxMat, true);
+      addTrackedBox(nsBaffleLen, baffleH, baffleT, nsBaffleCx, baffleMidY, zSouthBaffle, troughInoxMat, true);
+      addTrackedBox(baffleT, baffleH, westBaffleLen, xWestBaffle, baffleMidY, cz, troughInoxMat, true);
+
+      // Slender horizontal stainless spacer straps anchoring scum baffle below the V-notch valleys
+      const strapY = waterTopY - 0.036;
+      [-0.75, -0.10, 0.50].forEach((sx) => {
+        addTrackedBox(0.018, 0.016, baffleOffset + 0.015, sx, strapY, zNorthBaffle - baffleOffset * 0.5, clampBarMat);
+        addTrackedBox(0.018, 0.016, baffleOffset + 0.015, sx, strapY, zSouthBaffle + baffleOffset * 0.5, clampBarMat);
+      });
+      [0.62, 1.10, 1.58].forEach((sz) => {
+        addTrackedBox(baffleOffset + 0.015, 0.016, 0.018, xWestBaffle - baffleOffset * 0.5, strapY, sz, clampBarMat);
+      });
 
       internalsGroup.add(wellGroup);
     }

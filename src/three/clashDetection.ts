@@ -426,22 +426,32 @@ export function runPipeConcreteClashDetection(
       });
     });
 
-    // 2. Collect and sample all Process Pipes (TubeGeometry)
+    // 2. Collect and sample all Process Pipes (exact CurvePath CAD pipes & TubeGeometry runs)
     sources.pipeGroups.forEach((rootGroup) => {
       rootGroup.updateMatrixWorld(true);
       rootGroup.traverse((obj) => {
         if (!(obj as THREE.Mesh).isMesh) return;
         const mesh = obj as THREE.Mesh;
-        if (mesh.geometry.type !== 'TubeGeometry') return;
+
+        let curve: THREE.Curve<THREE.Vector3> | null = null;
+        let radius = 0;
+
+        if (mesh.userData?.pipePath && typeof mesh.userData?.pipeRadius === 'number') {
+          curve = mesh.userData.pipePath as THREE.Curve<THREE.Vector3>;
+          radius = mesh.userData.pipeRadius as number;
+        } else if (mesh.geometry.type === 'TubeGeometry') {
+          const tubeGeo = mesh.geometry as THREE.TubeGeometry;
+          const params = tubeGeo.parameters;
+          if (params && params.path && params.radius) {
+            curve = params.path;
+            radius = params.radius;
+          }
+        }
+        if (!curve || radius <= 0) return;
+
         const info = classifyPipeMaterial(mesh.material, sources.mats);
         if (!info) return;
 
-        const tubeGeo = mesh.geometry as THREE.TubeGeometry;
-        const params = tubeGeo.parameters;
-        if (!params || !params.path || !params.radius) return;
-
-        const curve = params.path;
-        const radius = params.radius;
         const arcLen = curve.getLength();
         const sampleCount = THREE.MathUtils.clamp(Math.ceil(arcLen / 0.025), 8, 260);
         const rawPts = curve.getSpacedPoints(sampleCount);
