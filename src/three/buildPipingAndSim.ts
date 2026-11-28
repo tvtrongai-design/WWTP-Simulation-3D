@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { TANKS, TANK_FLOOR_Y } from '../data/wwtpData';
+import {
+  DEFAULT_PIPE_VISIBILITY,
+  PIPE_ITEMS,
+  PipeCategoryId,
+  PipeVisibilityMap,
+  TANKS,
+  TANK_FLOOR_Y,
+} from '../data/wwtpData';
 import {
   DEFAULT_PUMP_STATES,
   PumpOperationState,
@@ -51,6 +58,8 @@ export interface FlowRoute {
   speed: number;
   count: number;
   circuit: FlowCircuitKey;
+  category: PipeCategoryId;
+  pipeId: string;
 }
 
 export interface PipingAndSimResult {
@@ -59,6 +68,7 @@ export interface PipingAndSimResult {
   pipeSimGroup: THREE.Group;
   setSimActive: (activeFactor: number, aerationBoostFactor?: number) => void;
   setFlowParticlesVisible: (visible: boolean) => void;
+  setPipeVisibility: (visibility: PipeVisibilityMap) => void;
   setTheme: (theme: 'light-bim' | 'dark-studio') => void;
   setPumpStates: (states: PumpOperationState) => void;
   updateSimulation: (
@@ -94,15 +104,32 @@ function createParticleGlowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Inserts tight chamfer lead-in/lead-out points around every 90° bend so
+ * Inserts tight chamfer lead-in/lead-out points around every bend so
  * parallel industrial pipes stay strictly straight and never overshoot/wobble.
+ * Also returns corner metadata so authentic wastewater elbows (co lơi 90°, co 45°)
+ * with molded socket hubs can be placed cleanly on every bend.
  */
-function buildOrthogonalPoints(raw: [number, number, number][], bendRadius = 0.065): THREE.Vector3[] {
+interface BendCornerInfo {
+  pBefore: THREE.Vector3;
+  pAfter: THREE.Vector3;
+  dirIn: THREE.Vector3;
+  dirOut: THREE.Vector3;
+  angleRad: number;
+}
+
+function buildOrthogonalPoints(
+  raw: [number, number, number][],
+  bendRadius = 0.065
+): { points: THREE.Vector3[]; corners: BendCornerInfo[] } {
   if (raw.length <= 2) {
-    return raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    return {
+      points: raw.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+      corners: [],
+    };
   }
   const src = raw.map(([x, y, z]) => new THREE.Vector3(x, y, z));
   const out: THREE.Vector3[] = [src[0]];
+  const corners: BendCornerInfo[] = [];
 
   for (let i = 1; i < src.length - 1; i++) {
     const prev = src[i - 1];
@@ -118,14 +145,211 @@ function buildOrthogonalPoints(raw: [number, number, number][], bendRadius = 0.0
       continue;
     }
 
-    const r = Math.min(bendRadius, lenIn * 0.35, lenOut * 0.35);
-    const pBefore = curr.clone().addScaledVector(vIn.normalize(), -r);
-    const pAfter = curr.clone().addScaledVector(vOut.normalize(), r);
+    const dirIn = vIn.clone().normalize();
+    const dirOut = vOut.clone().normalize();
+    const dot = THREE.MathUtils.clamp(dirIn.dot(dirOut), -1, 1);
+    const angleRad = Math.acos(dot);
+
+    // Swept long-radius bend for ~90° wastewater elbows (reduces solids clogging & headloss)
+    const sweepMult = angleRad > 1.15 ? 1.15 : 0.92;
+    const r = Math.min(bendRadius * sweepMult, lenIn * 0.36, lenOut * 0.36);
+    const pBefore = curr.clone().addScaledVector(dirIn, -r);
+    const pAfter = curr.clone().addScaledVector(dirOut, r);
     out.push(pBefore, curr, pAfter);
+
+    if (angleRad > 0.22 && r >= 0.022) {
+      corners.push({ pBefore, pAfter, dirIn, dirOut, angleRad });
+    }
   }
 
   out.push(src[src.length - 1]);
-  return out;
+  return { points: out, corners };
+}
+
+/**
+ * Adds molded wastewater elbow socket hubs (đầu nong co lơi 90° / co 45°) at pipe bends.
+ * Uses CylinderGeometry (not TubeGeometry) so clash detection stays exact on pipe centerlines.
+ */
+function addElbowSocketHub(
+  parent: THREE.Group,
+  pos: THREE.Vector3,
+  dir: THREE.Vector3,
+  radius: number,
+  material: THREE.Material
+) {
+  const hubGroup = new THREE.Group();
+  hubGroup.position.copy(pos);
+  hubGroup.quaternion.setFromUnitVectors(UP_AXIS, dir);
+
+  const hubLen = Math.max(0.022, radius * 1.18);
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 1.24, radius * 1.24, hubLen, 12),
+    material
+  );
+  hubGroup.add(hub);
+
+  // Subtle molded end-lip collar characteristic of uPVC/HDPE wastewater fittings
+  const lip = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 1.33, radius * 1.33, hubLen * 0.28, 12),
+    material
+  );
+  lip.position.y = -hubLen * 0.36;
+  hubGroup.add(lip);
+
+  parent.add(hubGroup);
+}
+
+/**
+ * Molded Sanitary / Hydraulic T-Junction (Tê đều / Tê giảm) with socket hub collars on all 3 ports.
+ */
+function addPipeTee(
+  parent: THREE.Group,
+  pos: [number, number, number],
+  runAxis: 'x' | 'y' | 'z',
+  branchDir: 'x' | '-x' | 'y' | '-y' | 'z' | '-z',
+  runRadius: number,
+  branchRadius: number,
+  material: THREE.Material
+) {
+  const runDir = new THREE.Vector3(
+    runAxis === 'x' ? 1 : 0,
+    runAxis === 'y' ? 1 : 0,
+    runAxis === 'z' ? 1 : 0
+  );
+  const bDir = new THREE.Vector3(
+    branchDir === 'x' ? 1 : branchDir === '-x' ? -1 : 0,
+    branchDir === 'y' ? 1 : branchDir === '-y' ? -1 : 0,
+    branchDir === 'z' ? 1 : branchDir === '-z' ? -1 : 0
+  );
+
+  const runGroup = new THREE.Group();
+  runGroup.position.set(pos[0], pos[1], pos[2]);
+  runGroup.quaternion.setFromUnitVectors(UP_AXIS, runDir);
+
+  const barrelLen = Math.max(0.08, runRadius * 3.8);
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(runRadius * 1.24, runRadius * 1.24, barrelLen, 12),
+    material
+  );
+  runGroup.add(barrel);
+
+  [-barrelLen * 0.44, barrelLen * 0.44].forEach((oy) => {
+    const lip = new THREE.Mesh(
+      new THREE.CylinderGeometry(runRadius * 1.34, runRadius * 1.34, barrelLen * 0.14, 12),
+      material
+    );
+    lip.position.y = oy;
+    runGroup.add(lip);
+  });
+  parent.add(runGroup);
+
+  const brLen = Math.max(0.05, runRadius * 1.15 + branchRadius * 1.65);
+  const brGroup = new THREE.Group();
+  brGroup.position.set(pos[0], pos[1], pos[2]);
+  brGroup.quaternion.setFromUnitVectors(UP_AXIS, bDir);
+
+  const brSocket = new THREE.Mesh(
+    new THREE.CylinderGeometry(branchRadius * 1.26, branchRadius * 1.26, brLen, 12),
+    material
+  );
+  brSocket.position.y = brLen * 0.5;
+  brGroup.add(brSocket);
+
+  const brLip = new THREE.Mesh(
+    new THREE.CylinderGeometry(branchRadius * 1.36, branchRadius * 1.36, Math.max(0.014, branchRadius * 0.45), 12),
+    material
+  );
+  brLip.position.y = brLen * 0.94;
+  brGroup.add(brLip);
+
+  parent.add(brGroup);
+}
+
+/**
+ * 45° Sanitary Wye-Tee (Tê chữ Y 45° chuyên dụng nước thải) reducing headloss & solids trapping at splits/merges.
+ */
+function addWastewaterWye45(
+  parent: THREE.Group,
+  pos: [number, number, number],
+  runDirVec: [number, number, number],
+  branchDirVec: [number, number, number],
+  runRadius: number,
+  branchRadius: number,
+  material: THREE.Material
+) {
+  const rDir = new THREE.Vector3(...runDirVec).normalize();
+  const bDir = new THREE.Vector3(...branchDirVec).normalize();
+  // Diagonal 45° swept boss bisecting run & branch directions
+  const wyeDir = rDir.clone().add(bDir).normalize();
+
+  const runGroup = new THREE.Group();
+  runGroup.position.set(pos[0], pos[1], pos[2]);
+  runGroup.quaternion.setFromUnitVectors(UP_AXIS, rDir);
+
+  const barrelLen = Math.max(0.095, runRadius * 4.4);
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(runRadius * 1.24, runRadius * 1.24, barrelLen, 12),
+    material
+  );
+  runGroup.add(barrel);
+  [-barrelLen * 0.45, barrelLen * 0.45].forEach((oy) => {
+    const lip = new THREE.Mesh(
+      new THREE.CylinderGeometry(runRadius * 1.35, runRadius * 1.35, barrelLen * 0.13, 12),
+      material
+    );
+    lip.position.y = oy;
+    runGroup.add(lip);
+  });
+  parent.add(runGroup);
+
+  const wyeLen = Math.max(0.065, runRadius * 1.2 + branchRadius * 2.1);
+  const wyeGroup = new THREE.Group();
+  wyeGroup.position.set(pos[0], pos[1], pos[2]);
+  wyeGroup.quaternion.setFromUnitVectors(UP_AXIS, wyeDir);
+
+  const wyeBoss = new THREE.Mesh(
+    new THREE.CylinderGeometry(branchRadius * 1.24, branchRadius * 1.28, wyeLen, 12),
+    material
+  );
+  wyeBoss.position.y = wyeLen * 0.5;
+  wyeGroup.add(wyeBoss);
+
+  const wyeLip = new THREE.Mesh(
+    new THREE.CylinderGeometry(branchRadius * 1.35, branchRadius * 1.35, Math.max(0.014, branchRadius * 0.42), 12),
+    material
+  );
+  wyeLip.position.y = wyeLen * 0.94;
+  wyeGroup.add(wyeLip);
+
+  parent.add(wyeGroup);
+}
+
+/**
+ * Inox 304 ceiling drop-rod pipe hanger anchoring horizontal in-tank pipes cleanly to cover slab soffit (Y = -0.250).
+ */
+function addCeilingPipeHanger(
+  parent: THREE.Group,
+  pipePos: [number, number, number],
+  pipeAxis: 'x' | 'z',
+  radius: number,
+  mats: MaterialLibrary,
+  soffitY = -0.25
+) {
+  const clamp = addAxisOrientedGroup(parent, pipePos, pipeAxis);
+  const band = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 1.28, radius * 1.28, 0.024, 12),
+    mats.inox304
+  );
+  clamp.add(band);
+
+  const rodH = Math.max(0.02, soffitY - (pipePos[1] + radius * 1.22));
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, rodH, 6), mats.inox304);
+  rod.position.set(pipePos[0], pipePos[1] + radius * 1.22 + rodH * 0.5, pipePos[2]);
+  parent.add(rod);
+
+  const anchor = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.01, 0.055), mats.castIronPump);
+  anchor.position.set(pipePos[0], soffitY - 0.005, pipePos[2]);
+  parent.add(anchor);
 }
 
 function addPipeRun(
@@ -134,15 +358,24 @@ function addPipeRun(
   radius: number,
   material: THREE.Material,
   mats: MaterialLibrary,
-  addValvesAt?: number[]
+  addValvesAt?: number[],
+  addBendFittings = true
 ): THREE.CatmullRomCurve3 {
-  const vecs = buildOrthogonalPoints(points, Math.max(0.045, radius * 1.6));
+  const { points: vecs, corners } = buildOrthogonalPoints(points, Math.max(0.048, radius * 2.0));
   const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.06);
   const segs = Math.max(16, vecs.length * 6);
   const tubeGeo = new THREE.TubeGeometry(curve, segs, radius, 10, false);
   const mesh = new THREE.Mesh(tubeGeo, material);
   mesh.castShadow = true;
   parent.add(mesh);
+
+  // Molded wastewater/industrial elbow socket collars (co lơi 90° / co 45°) on bends for pipes >= DN32
+  if (addBendFittings && radius >= 0.018 && corners.length > 0) {
+    corners.forEach((c) => {
+      addElbowSocketHub(parent, c.pBefore, c.dirIn, radius, material);
+      addElbowSocketHub(parent, c.pAfter, c.dirOut.clone().negate(), radius, material);
+    });
+  }
 
   // Oriented industrial valve collars + red handwheels aligned with pipe tangent
   if (addValvesAt && addValvesAt.length > 0) {
@@ -411,21 +644,22 @@ function addSlottedScreenCap(
 }
 
 /**
- * Sub-slab headspace breather intake hood (rọ thu thông hơi dưới bản nắp bể, cốt -0.440)
+ * Sub-slab headspace breather intake hood (rọ thu thông hơi dưới bản nắp bể)
  * Keeps 100% of concrete tank roof clear for vehicular traffic (đường xe chạy).
  */
 function addSubSlabVentIntake(
   parent: THREE.Group,
   x: number,
   z: number,
-  mats: MaterialLibrary
+  mats: MaterialLibrary,
+  intakeY = -0.52
 ) {
   const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.055, 0.06, 12), mats.inox304);
-  hood.position.set(x, -0.44, z);
+  hood.position.set(x, intakeY, z);
   parent.add(hood);
 
   const screen = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 12), mats.inoxMeshCage);
-  screen.position.set(x, -0.475, z);
+  screen.position.set(x, intakeY - 0.035, z);
   parent.add(screen);
 }
 
@@ -526,16 +760,83 @@ export function buildPipingAndSim(
 
   const flowRoutes: FlowRoute[] = [];
 
-  // Build visible exposed indoor pipe support racks, 4-tier chemical rack & segregated West electrical tray
-  buildIndoorPipeRacks(pipingGroup, mats);
+  // Dedicated per-system piping sub-groups so engineers can toggle/isolate each network cleanly
+  const indoorRacksGroup = new THREE.Group();
+  indoorRacksGroup.name = 'IndoorPipeSupportRacks';
+  pipingGroup.add(indoorRacksGroup);
+
+  const pipeGroupsByCategory: Record<PipeCategoryId, THREE.Group> = {
+    raw: new THREE.Group(),
+    process: new THREE.Group(),
+    clean: new THREE.Group(),
+    air: new THREE.Group(),
+    inox: new THREE.Group(),
+    odor: new THREE.Group(),
+    chemical: new THREE.Group(),
+    electrical: new THREE.Group(),
+  };
+  (Object.keys(pipeGroupsByCategory) as PipeCategoryId[]).forEach((cat) => {
+    pipeGroupsByCategory[cat].name = `PipeGroup_${cat}`;
+    pipingGroup.add(pipeGroupsByCategory[cat]);
+  });
+
+  // Dedicated per-pipe sub-groups (25 individual pipes matching PIPE_ITEMS) nested inside their category group
+  const pipeGroupsById: Record<string, THREE.Group> = {};
+  const pipeVisibleById: PipeVisibilityMap = { ...DEFAULT_PIPE_VISIBILITY };
+
+  const createPipeNode = (pipeId: string, category: PipeCategoryId): THREE.Group => {
+    const g = new THREE.Group();
+    g.name = `Pipe_${pipeId}`;
+    pipeGroupsByCategory[category].add(g);
+    pipeGroupsById[pipeId] = g;
+    return g;
+  };
+
+  // Individual pipe sub-groups
+  const pInlet = createPipeNode('PIPE_INLET', 'raw');
+  const pSludge01A = createPipeNode('PIPE_SLUDGE_01A', 'raw');
+  const pWp01b = createPipeNode('PIPE_WP01B', 'raw');
+  const pWp01bBypass = createPipeNode('PIPE_WP01B_BYPASS', 'raw');
+  const pRas = createPipeNode('PIPE_RAS', 'raw');
+  const pWas = createPipeNode('PIPE_WAS', 'raw');
+  const pT06Overflow = createPipeNode('PIPE_T06_OVERFLOW', 'raw');
+  const pBackwash = createPipeNode('PIPE_BACKWASH', 'raw');
+
+  const pWp02 = createPipeNode('PIPE_WP02', 'process');
+  const pT03T04 = createPipeNode('PIPE_T03_T04', 'process');
+  const pNitrate = createPipeNode('PIPE_NITRATE', 'process');
+  const pT04T05 = createPipeNode('PIPE_T04_T05', 'process');
+  const pT05T07A = createPipeNode('PIPE_T05_T07A', 'process');
+  const pFilterSuction = createPipeNode('PIPE_FILTER_SUCTION', 'process');
+  const pFilterDischarge = createPipeNode('PIPE_FILTER_DISCHARGE', 'process');
+
+  const pPostFilter = createPipeNode('PIPE_POST_FILTER', 'clean');
+  const pEffluent = createPipeNode('PIPE_EFFLUENT', 'clean');
+
+  const gInox = createPipeNode('PIPE_AIR_HOT', 'inox');
+  const gAir = createPipeNode('PIPE_AIR_DIST', 'air');
+  const gOdor = createPipeNode('PIPE_ODOR', 'odor');
+
+  const pChemMolasses = createPipeNode('PIPE_CHEM_MOLASSES', 'chemical');
+  const pChemPac = createPipeNode('PIPE_CHEM_PAC', 'chemical');
+  const pChemNa2co3 = createPipeNode('PIPE_CHEM_NA2CO3', 'chemical');
+  const pChemChlorine = createPipeNode('PIPE_CHEM_CHLORINE', 'chemical');
+
+  const gElectrical = createPipeNode('PIPE_ELECTRICAL', 'electrical');
+
+  // Build visible exposed indoor pipe support racks, 4-tier chemical rack & segregated overhead trays
+  buildIndoorPipeRacks(indoorRacksGroup, mats);
 
   // =========================================================================
-  // 1. TANK-INTERNAL & GRAVITY PROCESS PIPING (P&ID & UPDATED 12.11 — NO WP03)
+  // 1. TANK-INTERNAL & GRAVITY PROCESS PIPING (ZERO CLASH · STRAIGHT WATER PRIORITY)
+  //    Tier W1 (Pumped Water/Sludge Straight Runs): Y = -0.40 .. -0.44
+  //    Tier W2 (Gravity Overflows & Weirs):         Y = -0.72 .. -0.96
+  //    All bends fitted with long-radius wastewater elbows (co lơi 90°), sanitary tees & 45° Y-wyes
   // =========================================================================
 
   // 1a. Raw sewage inlet HDPE D300 & D168 entering T01-A
   const inletCurve = addPipeRun(
-    pipingGroup,
+    pInlet,
     [
       [-6.8, -1.25, 1.65],
       [-5.65, -1.25, 1.65],
@@ -546,12 +847,12 @@ export function buildPipingAndSim(
     mats.pipeRaw,
     mats
   );
-  flowRoutes.push({ curve: inletCurve, colorHex: 0xd97706, speed: 0.42, count: 6, circuit: 'inlet' });
+  flowRoutes.push({ curve: inletCurve, colorHex: 0xd97706, speed: 0.42, count: 6, circuit: 'inlet', category: 'raw', pipeId: 'PIPE_INLET' });
 
   // 1b. Gravity transfer T01-A → T01-B (3x PVC D114 through center wall at WL 1.70)
   [-5.05, -4.6, -4.15].forEach((tx) => {
     addPipeRun(
-      pipingGroup,
+      pInlet,
       [
         [tx, -2.55, 0.35],
         [tx, -2.05, 0.35],
@@ -564,46 +865,51 @@ export function buildPipingAndSim(
     );
   });
 
-  // 1c. WP-01A sludge discharge T01-A → T06 (PVC D60) with accessible isolation valve
+  // 1c. WP-01A sludge discharge T01-A → T06 (PVC D60 — 100% straight Tier W1 at Y=-0.44, Z=+0.52)
   const sludge01ACurve = addPipeRun(
-    pipingGroup,
+    pSludge01A,
     [
       [-4.6, TANK_FLOOR_Y + 0.25, 1.1],
-      [-4.6, -0.48, 1.1],
-      [-4.6, -0.48, 0.45],
-      [-2.8, -0.48, 0.45],
-      [-2.8, -0.85, 0.45],
+      [-4.6, -0.44, 1.1],
+      [-4.6, -0.44, 0.52],
+      [-2.45, -0.44, 0.52],
+      [-2.45, -0.85, 0.52],
     ],
     0.032,
     mats.pipeRaw,
     mats,
-    [0.46]
+    [0.44]
   );
-  flowRoutes.push({ curve: sludge01ACurve, colorHex: 0x92400e, speed: 0.25, count: 5, circuit: 'wp05_was' });
+  addCeilingPipeHanger(pSludge01A, [-4.1, -0.44, 0.52], 'x', 0.032, mats);
+  addCeilingPipeHanger(pSludge01A, [-3.05, -0.44, 0.52], 'x', 0.032, mats);
+  flowRoutes.push({ curve: sludge01ACurve, colorHex: 0x92400e, speed: 0.25, count: 5, circuit: 'wp05_was', category: 'raw', pipeId: 'PIPE_SLUDGE_01A' });
 
   // 1d. WP01B-A/B raw transfer T01-B → FLOWTECH R250 (recessed in trench at Y=-0.36, Z=-2.48) → T02 (PVC D60)
   const wp01bCurve = addPipeRun(
-    pipingGroup,
+    pWp01b,
     [
       [-4.6, TANK_FLOOR_Y + 0.25, -1.25],
       [-4.6, -0.36, -1.25],
       [-4.6, -0.36, -2.48],
       [-0.85, -0.36, -2.48], // Straight recessed laminar run through FLOWTECH R250 safely below +0.000 driveway
-      [-0.85, -0.55, -1.65],
+      [-0.85, -0.36, -1.65], // Straight orthogonal penetration through T02 North wall sleeve
+      [-0.85, -0.68, -1.65], // Swept 90° downward discharge into T02
     ],
     0.034,
     mats.pipeRaw,
     mats,
     [0.34, 0.62]
   );
-  flowRoutes.push({ curve: wp01bCurve, colorHex: 0xd97706, speed: 0.38, count: 8, circuit: 'wp01b' });
+  addCeilingPipeHanger(pWp01b, [-4.6, -0.36, -1.75], 'z', 0.034, mats);
+  addCeilingPipeHanger(pWp01b, [-0.85, -0.36, -1.92], 'z', 0.034, mats);
+  flowRoutes.push({ curve: wp01bCurve, colorHex: 0xd97706, speed: 0.38, count: 8, circuit: 'wp01b', category: 'raw', pipeId: 'PIPE_WP01B' });
 
-  // DN34 hydraulic bypass mixing branch back down into T01-B floor
+  // DN34 hydraulic bypass mixing branch off WP01B riser via 45° sanitary Wye-Tee (Tê Y 45°)
   const wp01bBypassCurve = addPipeRun(
-    pipingGroup,
+    pWp01bBypass,
     [
-      [-4.6, -0.65, -1.25],
-      [-4.1, -0.65, -1.25],
+      [-4.6, -0.68, -1.25],
+      [-4.1, -0.68, -1.25],
       [-4.1, TANK_FLOOR_Y + 0.22, -1.25],
     ],
     0.02,
@@ -611,21 +917,24 @@ export function buildPipingAndSim(
     mats,
     [0.25]
   );
+  addWastewaterWye45(pWp01bBypass, [-4.6, -0.68, -1.25], [0, 1, 0], [1, 0, 0], 0.034, 0.02, mats.pipeRaw);
   flowRoutes.push({
     curve: wp01bBypassCurve,
     colorHex: 0xf59e0b,
     speed: 0.48,
     count: 5,
     circuit: 'wp01b_bypass',
+    category: 'raw',
+    pipeId: 'PIPE_WP01B_BYPASS',
   });
 
-  // 1e. WP02-A/B equalization transfer T02 → T03 (PVC D60) + emergency slotted overflow D114
+  // 1e. WP02-A/B equalization transfer T02 → T03 (PVC D60 — straight Tier W1 at Y=-0.44, Z=-1.55)
   const wp02Curve = addPipeRun(
-    pipingGroup,
+    pWp02,
     [
       [2.72, TANK_FLOOR_Y + 0.25, -1.55],
-      [2.72, -0.45, -1.55],
-      [3.95, -0.45, -1.55],
+      [2.72, -0.44, -1.55],
+      [3.95, -0.44, -1.55],
       [3.95, -0.82, -1.55],
     ],
     0.034,
@@ -633,11 +942,13 @@ export function buildPipingAndSim(
     mats,
     [0.52]
   );
-  flowRoutes.push({ curve: wp02Curve, colorHex: 0x3b82f6, speed: 0.42, count: 7, circuit: 'wp02' });
+  addCeilingPipeHanger(pWp02, [3.08, -0.44, -1.55], 'x', 0.034, mats);
+  addCeilingPipeHanger(pWp02, [3.72, -0.44, -1.55], 'x', 0.034, mats);
+  flowRoutes.push({ curve: wp02Curve, colorHex: 0x3b82f6, speed: 0.42, count: 7, circuit: 'wp02', category: 'process', pipeId: 'PIPE_WP02' });
 
   // T02 → T03 emergency overflow PVC D114 with 8mm slotted screen on T02 side
   addPipeRun(
-    pipingGroup,
+    pWp02,
     [
       [3.12, -0.72, -0.7],
       [3.68, -0.72, -0.7],
@@ -646,11 +957,11 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  addSlottedScreenCap(pipingGroup, [3.12, -0.72, -0.7], mats);
+  addSlottedScreenCap(pWp02, [3.12, -0.72, -0.7], mats);
 
-  // 1f. T03 → T04 GRAVITY OVERFLOW (Updated 12.11 — NO WP03! PVC D114/D140 with 8mm screen on T04 side)
+  // 1f. T03 → T04 GRAVITY OVERFLOW (Updated 12.11 — NO WP03! Straight PVC D114/D140 with 8mm screen on T04 side)
   const t03to04Curve = addPipeRun(
-    pipingGroup,
+    pT03T04,
     [
       [3.85, -0.82, 0.85],
       [3.4, -0.82, 0.85],
@@ -660,16 +971,16 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  addSlottedScreenCap(pipingGroup, [3.08, -0.82, 0.85], mats);
-  flowRoutes.push({ curve: t03to04Curve, colorHex: 0x38bdf8, speed: 0.5, count: 5, circuit: 't03_t04' });
+  addSlottedScreenCap(pT03T04, [3.08, -0.82, 0.85], mats);
+  flowRoutes.push({ curve: t03to04Curve, colorHex: 0x38bdf8, speed: 0.5, count: 5, circuit: 't03_t04', category: 'process', pipeId: 'PIPE_T03_T04' });
 
-  // 1g. WP04-A/B Internal Nitrate Recycle T04 → T03 (PVC D60, 3.0 m3/h)
+  // 1g. WP04-A/B Internal Nitrate Recycle T04 → T03 (PVC D60 — 100% straight Tier W1 at Y=-0.44, Z=+0.65)
   const nitrateRecycleCurve = addPipeRun(
-    pipingGroup,
+    pNitrate,
     [
       [1.45, TANK_FLOOR_Y + 0.28, 0.65],
-      [1.45, -0.42, 0.65],
-      [4.15, -0.42, 0.65],
+      [1.45, -0.44, 0.65],
+      [4.15, -0.44, 0.65],
       [4.15, -0.85, 0.65],
     ],
     0.034,
@@ -677,13 +988,16 @@ export function buildPipingAndSim(
     mats,
     [0.48]
   );
-  flowRoutes.push({ curve: nitrateRecycleCurve, colorHex: 0x60a5fa, speed: 0.45, count: 8, circuit: 'wp04_nitrate' });
+  addCeilingPipeHanger(pNitrate, [1.92, -0.44, 0.65], 'x', 0.034, mats);
+  addCeilingPipeHanger(pNitrate, [2.95, -0.44, 0.65], 'x', 0.034, mats);
+  addCeilingPipeHanger(pNitrate, [3.82, -0.44, 0.65], 'x', 0.034, mats);
+  flowRoutes.push({ curve: nitrateRecycleCurve, colorHex: 0x60a5fa, speed: 0.45, count: 8, circuit: 'wp04_nitrate', category: 'process', pipeId: 'PIPE_NITRATE' });
 
-  // 1h. T04 → T05 GRAVITY OVERFLOW (PVC D114 into T05 central stilling well, with 8mm screen on T04 side)
+  // 1h. T04 → T05 GRAVITY OVERFLOW (Straight PVC D114 into T05 central stilling well + 8mm screen + PAC mixing tee)
   const t04to05Curve = addPipeRun(
-    pipingGroup,
+    pT04T05,
     [
-      [1.12, -0.87, 1.1],
+      [1.24, -0.87, 1.1],
       [0.8, -0.87, 1.1],
       [-0.3, -0.87, 1.1],
       [-0.3, -1.12, 1.1],
@@ -692,43 +1006,56 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  addSlottedScreenCap(pipingGroup, [1.12, -0.87, 1.1], mats);
-  flowRoutes.push({ curve: t04to05Curve, colorHex: 0x38bdf8, speed: 0.46, count: 6, circuit: 't04_t05' });
+  addSlottedScreenCap(pT04T05, [1.24, -0.87, 1.1], mats);
+  // Sanitary reducing tee receiving PAC 30% chemical injection line (ĐL-04) cleanly at X=+1.16
+  addPipeTee(pT04T05, [1.16, -0.87, 1.1], 'x', 'y', 0.056, 0.018, mats.pipeProcess);
+  flowRoutes.push({ curve: t04to05Curve, colorHex: 0x38bdf8, speed: 0.46, count: 6, circuit: 't04_t05', category: 'process', pipeId: 'PIPE_T04_T05' });
 
-  // 1i. WP05-A/B Sludge Return (T05 → T03) & Excess Sludge Waste (T05 → T06)
+  // 1i. WP05-A/B Sludge Return RAS (T05 → T03) & Excess Sludge Waste WAS (T05 → T06)
+  //     100% straight Tier W1 horizontal header at Y=-0.40, Z=+0.24 (62mm below Tier C chem, 180-240mm above Tier G air/odor!)
   const rasCurve = addPipeRun(
-    pipingGroup,
+    pRas,
     [
       [-0.3, TANK_FLOOR_Y + 0.25, 1.1],
-      [-0.3, -0.36, 1.1],
-      [-0.3, -0.36, 0.25],
-      [4.25, -0.36, 0.25],
-      [4.25, -0.85, 0.25],
+      [-0.3, -2.96, 1.1],    // Rises from WP05-A/B manifold above T05 hopper peak (-3.10) & well below D500 stilling well (-1.98)
+      [-0.3, -2.96, 0.56],   // Steps cleanly North outside the D500 stilling well (290mm clear of well & 540mm clear of T04→T05 inlet!)
+      [-0.3, -0.4, 0.56],    // Rises unobstructed to Tier W1 header (200mm West of T05 electrical drop at X=-0.10)
+      [-0.3, -0.4, 0.24],
+      [4.25, -0.4, 0.24],
+      [4.25, -0.85, 0.24],
     ],
     0.032,
     mats.pipeRaw,
     mats,
     [0.4]
   );
-  flowRoutes.push({ curve: rasCurve, colorHex: 0xb45309, speed: 0.34, count: 9, circuit: 'wp05_ras' });
+  addCeilingPipeHanger(pRas, [0.45, -0.4, 0.24], 'x', 0.032, mats);
+  addCeilingPipeHanger(pRas, [1.58, -0.4, 0.24], 'x', 0.032, mats);
+  addCeilingPipeHanger(pRas, [2.85, -0.4, 0.24], 'x', 0.032, mats);
+  addCeilingPipeHanger(pRas, [3.95, -0.4, 0.24], 'x', 0.032, mats);
+  flowRoutes.push({ curve: rasCurve, colorHex: 0xb45309, speed: 0.34, count: 9, circuit: 'wp05_ras', category: 'raw', pipeId: 'PIPE_RAS' });
 
   const wasCurve = addPipeRun(
-    pipingGroup,
+    pWas,
     [
-      [-0.3, -0.36, 0.25],
-      [-2.15, -0.36, 0.25],
-      [-2.15, -0.85, 0.25],
+      [-0.3, -0.4, 0.24],
+      [-2.15, -0.4, 0.24],
+      [-2.15, -0.85, 0.24],
     ],
     0.03,
     mats.pipeRaw,
     mats,
     [0.5]
   );
-  flowRoutes.push({ curve: wasCurve, colorHex: 0x92400e, speed: 0.28, count: 5, circuit: 'wp05_was' });
+  // Sanitary distribution T-junction (Tê phân dòng RAS/WAS) at WP05 header split (-0.30, -0.40, +0.24)
+  addPipeTee(pWas, [-0.3, -0.4, 0.24], 'x', 'z', 0.032, 0.032, mats.pipeRaw);
+  addCeilingPipeHanger(pWas, [-1.02, -0.4, 0.24], 'x', 0.03, mats);
+  addCeilingPipeHanger(pWas, [-1.85, -0.4, 0.24], 'x', 0.03, mats);
+  flowRoutes.push({ curve: wasCurve, colorHex: 0x92400e, speed: 0.28, count: 5, circuit: 'wp05_was', category: 'raw', pipeId: 'PIPE_WAS' });
 
-  // T06 Supernatant overflow return → T01-B (PVC D114)
+  // T06 Supernatant overflow return → T01-B (Straight PVC D114 at Tier W2 Y=-0.85)
   addPipeRun(
-    pipingGroup,
+    pT06Overflow,
     [
       [-3.32, -0.85, 0.5],
       [-3.95, -0.85, 0.5],
@@ -740,20 +1067,21 @@ export function buildPipingAndSim(
     mats
   );
 
-  // 1j. T05 Sawtooth Weir → T07A Buffer Tank (PVC D114 crossing north wall)
+  // 1j. T05 Sawtooth Weir → T07A Buffer Tank (Straight PVC D114 at Tier W2 Y=-0.96)
   const t05to07ACurve = addPipeRun(
-    pipingGroup,
+    pT05T07A,
     [
       [-1.18, -0.96, 0.28],
       [-1.18, -0.96, -0.22],
       [-2.85, -0.96, -0.22],
-      [-2.85, -1.1, -0.55],
+      [-2.85, -0.96, -0.55],
+      [-2.85, -1.15, -0.55],
     ],
     0.052,
     mats.pipeProcess,
     mats
   );
-  flowRoutes.push({ curve: t05to07ACurve, colorHex: 0x38bdf8, speed: 0.4, count: 6, circuit: 't05_t07a' });
+  flowRoutes.push({ curve: t05to07ACurve, colorHex: 0x38bdf8, speed: 0.4, count: 6, circuit: 't05_t07a', category: 'process', pipeId: 'PIPE_T05_T07A' });
 
   // =========================================================================
   // 2. FILTER PUMP SUCTION (LOW ANTI-AIRLOCK), DISCHARGE, CLEAN WATER & BACKWASH
@@ -764,7 +1092,7 @@ export function buildPipingAndSim(
   //     → Bridge Trench (X=+1.60) → Flush-Grated Indoor Floor Channel (Z=-4.72, Y=-0.14)
   //     → Straight axial suction into FP07A-A (-0.65) & FP07A-B (+0.25) at Y=+0.20, Z=-5.175
   const toFilterSuctionCurve = addPipeRun(
-    pipingGroup,
+    pFilterSuction,
     [
       [-3.05, TANK_FLOOR_Y + 0.35, -1.2],
       [-3.05, -0.5, -1.2],
@@ -783,14 +1111,14 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  flowRoutes.push({ curve: toFilterSuctionCurve, colorHex: 0x3b82f6, speed: 0.34, count: 12, circuit: 'fp07_suction' });
+  flowRoutes.push({ curve: toFilterSuctionCurve, colorHex: 0x3b82f6, speed: 0.34, count: 12, circuit: 'fp07_suction', category: 'process', pipeId: 'PIPE_FILTER_SUCTION' });
   // Suction isolation valve & rubber flex joint on FP07A-A axial suction
-  addManualValve(pipingGroup, [-0.65, 0.2, -4.9], 'z', 'y', 0.032, mats);
-  addFlexJoint(pipingGroup, [-0.65, 0.2, -5.08], 'z', 0.032, mats);
+  addManualValve(pFilterSuction, [-0.65, 0.2, -4.9], 'z', 'y', 0.032, mats);
+  addFlexJoint(pFilterSuction, [-0.65, 0.2, -5.08], 'z', 0.032, mats);
 
   // Branch from recessed floor suction channel straight into standby pump FP07A-B axial suction
   addPipeRun(
-    pipingGroup,
+    pFilterSuction,
     [
       [0.25, -0.14, -4.72],
       [0.25, 0.2, -4.72],
@@ -800,13 +1128,13 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  addManualValve(pipingGroup, [0.25, 0.2, -4.9], 'z', 'y', 0.032, mats);
-  addFlexJoint(pipingGroup, [0.25, 0.2, -5.08], 'z', 0.032, mats);
+  addManualValve(pFilterSuction, [0.25, 0.2, -4.9], 'z', 'y', 0.032, mats);
+  addFlexJoint(pFilterSuction, [0.25, 0.2, -5.08], 'z', 0.032, mats);
 
   // 2b. PUMP DISCHARGE MANIFOLD: Top radial exits of FP07A-A/B (Y=+0.34, Z=-5.24)
   //     → Check valve + Isolation valve → Common Header (Y=+1.06, Z=-5.90) → Top Inlets of FT07-A/B (Y=+1.88, Z=-6.48)
   const pumpToFilterCurve = addPipeRun(
-    pipingGroup,
+    pFilterDischarge,
     [
       [-0.65, 0.34, -5.24],
       [-0.65, 1.06, -5.24],  // Vertical discharge riser directly out of FP07A-A top volute
@@ -818,14 +1146,14 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  flowRoutes.push({ curve: pumpToFilterCurve, colorHex: 0x3b82f6, speed: 0.45, count: 6, circuit: 'fp07_suction' });
-  addCheckValve(pipingGroup, [-0.65, 0.56, -5.24], 'y', 0.032, mats);
-  addManualValve(pipingGroup, [-0.65, 0.82, -5.24], 'y', 'z', 0.032, mats);
-  addManualValve(pipingGroup, [-0.65, 1.44, -5.9], 'y', 'z', 0.032, mats);
+  flowRoutes.push({ curve: pumpToFilterCurve, colorHex: 0x3b82f6, speed: 0.45, count: 6, circuit: 'fp07_suction', category: 'process', pipeId: 'PIPE_FILTER_DISCHARGE' });
+  addCheckValve(pFilterDischarge, [-0.65, 0.56, -5.24], 'y', 0.032, mats);
+  addManualValve(pFilterDischarge, [-0.65, 0.82, -5.24], 'y', 'z', 0.032, mats);
+  addManualValve(pFilterDischarge, [-0.65, 1.44, -5.9], 'y', 'z', 0.032, mats);
 
   // Standby pump FP07A-B discharge riser + common cross-tie manifold + FT07-B top inlet riser
   addPipeRun(
-    pipingGroup,
+    pFilterDischarge,
     [
       [0.25, 0.34, -5.24],
       [0.25, 1.06, -5.24],
@@ -836,11 +1164,11 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  addCheckValve(pipingGroup, [0.25, 0.56, -5.24], 'y', 0.032, mats);
-  addManualValve(pipingGroup, [0.25, 0.82, -5.24], 'y', 'z', 0.032, mats);
+  addCheckValve(pFilterDischarge, [0.25, 0.56, -5.24], 'y', 0.032, mats);
+  addManualValve(pFilterDischarge, [0.25, 0.82, -5.24], 'y', 'z', 0.032, mats);
 
   addPipeRun(
-    pipingGroup,
+    pFilterDischarge,
     [
       [0.25, 1.06, -5.9],
       [0.25, 1.88, -5.9],
@@ -850,13 +1178,13 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
-  addManualValve(pipingGroup, [0.25, 1.44, -5.9], 'y', 'z', 0.032, mats);
+  addManualValve(pFilterDischarge, [0.25, 1.44, -5.9], 'y', 'z', 0.032, mats);
 
   // 2c. FILTERED CLEAN WATER: FT07-A/B Bottom Outlets (Y=+0.36, Z=-6.48) → Front Collector (Z=-6.22)
   //     → Inline Flowmeter FM07B (X=+0.72, Y=+1.12) → Overhead Trapeze (Y=+2.52)
   //     → South-East Wet Portal (X=+1.71) → Main Trench (Z=-2.91, Y=-0.32) → T07B
   const postFilterCurve = addPipeRun(
-    pipingGroup,
+    pPostFilter,
     [
       [-0.65, 0.36, -6.48],
       [-0.65, 0.36, -6.22],
@@ -867,26 +1195,28 @@ export function buildPipingAndSim(
       [1.71, 2.52, -4.28],
       [1.71, -0.26, -4.28],  // Drops cleanly inside South-East Wet Portal lane 7 (Tier 2)
       [1.71, -0.26, -2.79],  // Clears Breather (-0.365) & Odor (-0.49); stays East of Suction (X=1.60)
-      [-1.92, -0.26, -2.79], // Runs West parallel South of Suction (Z=-2.89) with zero crossing
-      [-1.92, -0.22, -2.72], // Steps cleanly UNDER South-wall Electrical Trunk (-0.085) & OVER WP01B (-0.36)!
-      [-1.92, -0.22, -2.38],
-      [-1.92, -0.4, -2.32],  // Drops cleanly into existing cast-in-place tank wall sleeve
-      [-1.92, -0.4, -1.5],
-      [-1.92, -0.9, -1.2],   // Enters T07B Disinfection Tank
+      [-1.72, -0.26, -2.79], // Runs West parallel South of Suction (Z=-2.89); offset 200mm East of Effluent (-1.92)!
+      [-1.72, -0.22, -2.72], // Steps cleanly UNDER South-wall Electrical Trunk (-0.085) & OVER WP01B (-0.36)!
+      [-1.72, -0.22, -2.38],
+      [-1.72, -0.4, -2.32],  // Drops cleanly into dedicated T07B inlet wall sleeve (200mm East of Effluent!)
+      [-1.72, -0.4, -1.05],  // Straight horizontal Tier W1 run inside T07B clearing WP07B pumps at Z=-1.35
+      [-1.72, -0.9, -1.05],  // Swept 90° downward discharge into T07B Disinfection Tank
     ],
     0.032,
     mats.pipeClean,
     mats
   );
-  flowRoutes.push({ curve: postFilterCurve, colorHex: 0x22d3ee, speed: 0.34, count: 12, circuit: 'fp07_filter' });
-  // Operator valves & eye-level inline flowmeter FM07B on clean water header
-  addManualValve(pipingGroup, [-0.65, 0.36, -6.34], 'z', 'y', 0.03, mats);
-  addInlineFlowMeter(pipingGroup, [0.72, 1.12, -6.22], mats);
-  addManualValve(pipingGroup, [0.72, 1.5, -6.22], 'y', 'z', 0.032, mats);
+  addCeilingPipeHanger(pPostFilter, [-1.72, -0.4, -1.65], 'z', 0.032, mats);
+  flowRoutes.push({ curve: postFilterCurve, colorHex: 0x22d3ee, speed: 0.34, count: 12, circuit: 'fp07_filter', category: 'clean', pipeId: 'PIPE_POST_FILTER' });
+  // Operator valves, tees & eye-level inline flowmeter FM07B on clean water header
+  addPipeTee(pPostFilter, [0.25, 0.36, -6.22], 'x', '-z', 0.032, 0.03, mats.pipeClean);
+  addManualValve(pPostFilter, [-0.65, 0.36, -6.34], 'z', 'y', 0.03, mats);
+  addInlineFlowMeter(pPostFilter, [0.72, 1.12, -6.22], mats);
+  addManualValve(pPostFilter, [0.72, 1.5, -6.22], 'y', 'z', 0.032, mats);
 
   // Short stub tying FT07-B bottom outlet cleanly into exposed front collector
   addPipeRun(
-    pipingGroup,
+    pPostFilter,
     [
       [0.25, 0.36, -6.48],
       [0.25, 0.36, -6.22],
@@ -895,14 +1225,14 @@ export function buildPipingAndSim(
     mats.pipeClean,
     mats
   );
-  addManualValve(pipingGroup, [0.25, 0.36, -6.34], 'z', 'y', 0.03, mats);
+  addManualValve(pPostFilter, [0.25, 0.36, -6.34], 'z', 'y', 0.03, mats);
 
   // 2d. FILTER BACKWASH DRAIN LINE (FT07-A/B Rear Ports Y=+1.72, Z=-7.12 → Exposed North & East Walls
   //     → Vertical Drop tight against South-East Wall/Column at Bridge Trench Boundary Z=-4.22 → Tier-5 → T01-B)
   //     Exposed indoor installation (đi nổi sát tường) for full visual inspection, zero buried-floor maintenance risk,
   //     dropping underground ONLY right at the technical trench entry curb (vị trí giáp tường mương kỹ thuật).
   const backwashCurve = addPipeRun(
-    pipingGroup,
+    pBackwash,
     [
       [-0.65, 1.72, -7.12],  // FT07-A rear backwash port
       [-0.65, 1.72, -7.68],  // Straight back to North wall pipe rack (114mm clear of North wall inner face Z=-7.82)
@@ -920,11 +1250,11 @@ export function buildPipingAndSim(
     mats.pipeRaw,
     mats
   );
-  flowRoutes.push({ curve: backwashCurve, colorHex: 0xb45309, speed: 0.28, count: 12, circuit: 'fp07_backwash' });
+  flowRoutes.push({ curve: backwashCurve, colorHex: 0xb45309, speed: 0.28, count: 12, circuit: 'fp07_backwash', category: 'raw', pipeId: 'PIPE_BACKWASH' });
 
   // FT07-B rear backwash tie-in stub straight back into exposed North-wall collector
   addPipeRun(
-    pipingGroup,
+    pBackwash,
     [
       [0.25, 1.72, -7.12],
       [0.25, 1.72, -7.68],
@@ -935,9 +1265,9 @@ export function buildPipingAndSim(
   );
 
   // Per-column backwash isolation valves + operator-height main shutoff valve on SE vertical drop
-  addManualValve(pipingGroup, [-0.65, 1.72, -7.4], 'z', 'y', 0.026, mats);
-  addManualValve(pipingGroup, [0.25, 1.72, -7.4], 'z', 'y', 0.026, mats);
-  addManualValve(pipingGroup, [1.89, 1.25, -4.22], 'y', 'z', 0.028, mats);
+  addManualValve(pBackwash, [-0.65, 1.72, -7.4], 'z', 'y', 0.026, mats);
+  addManualValve(pBackwash, [0.25, 1.72, -7.4], 'z', 'y', 0.026, mats);
+  addManualValve(pBackwash, [1.89, 1.25, -4.22], 'y', 'z', 0.028, mats);
 
   // Wall-mounted Inox 304 pipe clamp brackets anchoring the exposed backwash pipe to North & East walls
   const addWallClamp = (
@@ -946,7 +1276,7 @@ export function buildPipingAndSim(
     wallSide: 'north' | 'east',
     wallFaceCoord: number
   ) => {
-    const clamp = addAxisOrientedGroup(pipingGroup, pipePos, pipeAxis);
+    const clamp = addAxisOrientedGroup(pBackwash, pipePos, pipeAxis);
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.03, 12), mats.inox304);
     clamp.add(ring);
 
@@ -955,21 +1285,21 @@ export function buildPipingAndSim(
       const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, standOff, 8), mats.inox304);
       strut.rotation.x = Math.PI / 2;
       strut.position.set(pipePos[0], pipePos[1], (pipePos[2] + wallFaceCoord) * 0.5);
-      pipingGroup.add(strut);
+      pBackwash.add(strut);
 
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.085, 0.012), mats.castIronPump);
       plate.position.set(pipePos[0], pipePos[1], wallFaceCoord + 0.006);
-      pipingGroup.add(plate);
+      pBackwash.add(plate);
     } else {
       const standOff = Math.abs(wallFaceCoord - pipePos[0]);
       const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, standOff, 8), mats.inox304);
       strut.rotation.z = Math.PI / 2;
       strut.position.set((pipePos[0] + wallFaceCoord) * 0.5, pipePos[1], pipePos[2]);
-      pipingGroup.add(strut);
+      pBackwash.add(strut);
 
       const plate = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.085, 0.085), mats.castIronPump);
       plate.position.set(wallFaceCoord - 0.006, pipePos[1], pipePos[2]);
-      pipingGroup.add(plate);
+      pBackwash.add(plate);
     }
   };
 
@@ -981,16 +1311,16 @@ export function buildPipingAndSim(
   addWallClamp([1.89, 0.72, -4.22], 'y', 'east', 1.98);
   const backwashCurbSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 0.032, 14), mats.inox304);
   backwashCurbSleeve.position.set(1.89, 0.136, -4.22);
-  pipingGroup.add(backwashCurbSleeve);
+  pBackwash.add(backwashCurbSleeve);
 
   // 2e. WP07B-A/B Clean Effluent Discharge (QCVN 14 Col A) out East along Main Trench (T02 → T03 direction) to HG-02
   const effluentCurve = addPipeRun(
-    pipingGroup,
+    pEffluent,
     [
       [-1.92, TANK_FLOOR_Y + 0.25, -1.35],
-      [-1.92, -0.32, -1.35],
-      [-1.92, -0.32, -2.02],
-      [-1.92, -0.5, -2.02],  // Drops cleanly beneath WP01B/FLOWTECH line (-0.36) entering trench
+      [-1.92, -0.42, -1.35],
+      [-1.92, -0.42, -2.02], // Straight Tier W1 exit inside T07B (200mm West of POST_FILTER -1.72!)
+      [-1.92, -0.5, -2.14],  // Gentle 45° drop clearing WP01B/FLOWTECH line (-0.36) entering trench
       [-1.92, -0.5, -2.46],
       [-0.65, -0.5, -2.46],  // Clears WP01B drop into T02 (X=-0.85)
       [-0.5, -0.3, -2.46],   // Rises to dedicated effluent lane above odor/backwash branches
@@ -1002,7 +1332,8 @@ export function buildPipingAndSim(
     mats,
     [0.36, 0.86]
   );
-  flowRoutes.push({ curve: effluentCurve, colorHex: 0x06b6d4, speed: 0.4, count: 14, circuit: 'fp07_filter' });
+  addCeilingPipeHanger(pEffluent, [-1.92, -0.42, -1.7], 'z', 0.036, mats);
+  flowRoutes.push({ curve: effluentCurve, colorHex: 0x06b6d4, speed: 0.4, count: 14, circuit: 'fp07_filter', category: 'clean', pipeId: 'PIPE_EFFLUENT' });
 
   // =========================================================================
   // 3. COMPRESSED AIR SUPPLY (AB04-A/B Rear SUS304 Hot-Side Risers → Check + Isolation Valves
@@ -1012,7 +1343,7 @@ export function buildPipingAndSim(
 
   // AB04-A SUS304 hot-side vertical discharge riser (world X=-3.22, Z=-6.98) → D80/D90 Collector
   addPipeRun(
-    pipingGroup,
+    gInox,
     [
       [-3.22, 0.98, -6.98],
       [-3.22, 1.68, -6.98],
@@ -1022,12 +1353,12 @@ export function buildPipingAndSim(
     mats.pipeInoxHotAir,
     mats
   );
-  addCheckValve(pipingGroup, [-3.22, 1.12, -6.98], 'y', 0.038, mats);
-  addManualValve(pipingGroup, [-3.22, 1.38, -6.98], 'y', 'z', 0.038, mats);
+  addCheckValve(gInox, [-3.22, 1.12, -6.98], 'y', 0.038, mats);
+  addManualValve(gInox, [-3.22, 1.38, -6.98], 'y', 'z', 0.038, mats);
 
   // AB04-B SUS304 hot-side vertical discharge riser (world X=-1.92, Z=-6.98) → D80/D90 Collector
   addPipeRun(
-    pipingGroup,
+    gInox,
     [
       [-1.92, 0.98, -6.98],
       [-1.92, 1.68, -6.98],
@@ -1037,12 +1368,12 @@ export function buildPipingAndSim(
     mats.pipeInoxHotAir,
     mats
   );
-  addCheckValve(pipingGroup, [-1.92, 1.12, -6.98], 'y', 0.038, mats);
-  addManualValve(pipingGroup, [-1.92, 1.38, -6.98], 'y', 'z', 0.038, mats);
+  addCheckValve(gInox, [-1.92, 1.12, -6.98], 'y', 0.038, mats);
+  addManualValve(gInox, [-1.92, 1.38, -6.98], 'y', 'z', 0.038, mats);
 
   // Larger SUS304 D80/D90 Collector Header (R=0.044) handling high discharge temp (~75–90°C) cleanly to Portal
   const airHotCollectorCurve = addPipeRun(
-    pipingGroup,
+    gInox,
     [
       [-3.22, 1.68, -7.42],
       [-1.52, 1.68, -7.42],  // Joins AB04-A & AB04-B into oversized low-velocity collector
@@ -1057,13 +1388,13 @@ export function buildPipingAndSim(
     mats.pipeInoxHotAir,
     mats
   );
-  flowRoutes.push({ curve: airHotCollectorCurve, colorHex: 0xfacc15, speed: 0.56, count: 10, circuit: 'air' });
-  addManualValve(pipingGroup, [1.48, 1.44, -4.28], 'y', 'z', 0.042, mats);
-  addFlangeCoupling(pipingGroup, [1.48, 1.15, -4.28], 'y', 0.044, mats);
+  flowRoutes.push({ curve: airHotCollectorCurve, colorHex: 0xfacc15, speed: 0.56, count: 10, circuit: 'air', category: 'inox', pipeId: 'PIPE_AIR_HOT' });
+  addManualValve(gInox, [1.48, 1.44, -4.28], 'y', 'z', 0.042, mats);
+  addFlangeCoupling(gInox, [1.48, 1.15, -4.28], 'y', 0.044, mats);
 
   // HDPE D60/D75 Buried Air Distribution Header from transition flange → Bridge Trench → Main Trench (Z=-2.69, Y=-0.375)
   const airHeaderCurve = addPipeRun(
-    pipingGroup,
+    gAir,
     [
       [1.48, 1.15, -4.28],
       [1.48, -0.25, -4.28],  // Drops inside Wet Portal lane 5; passes 51mm ABOVE Breather (-0.365)
@@ -1076,15 +1407,16 @@ export function buildPipingAndSim(
     mats.pipeAir,
     mats
   );
-  flowRoutes.push({ curve: airHeaderCurve, colorHex: 0xf472b6, speed: 0.52, count: 6, circuit: 'air' });
+  flowRoutes.push({ curve: airHeaderCurve, colorHex: 0xf472b6, speed: 0.52, count: 6, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
 
-  // Branch down to T02 diffusers (drops to Y=-0.48 at Z=-2.69 to pass cleanly UNDER Effluent!)
+  // Branch down to T02 diffusers — uses 45° offset under Effluent (-0.30) to Tier G1 (Y=-0.56)
+  addPipeTee(gAir, [0.55, -0.375, -2.69], 'x', 'z', 0.036, 0.032, mats.pipeAir);
   const airT02 = addPipeRun(
-    pipingGroup,
+    gAir,
     [
       [0.55, -0.375, -2.69],
-      [0.55, -0.48, -2.69],
-      [0.55, -0.48, -1.55],
+      [0.55, -0.56, -2.56],  // 45° offset dipping cleanly 192mm UNDER Effluent (-0.30, Z=-2.46)
+      [0.55, -0.56, -1.55],
       [0.55, TANK_FLOOR_Y + 0.1, -1.55],
       [0.55, TANK_FLOOR_Y + 0.1, -0.65],
     ],
@@ -1093,59 +1425,68 @@ export function buildPipingAndSim(
     mats,
     [0.18]
   );
-  flowRoutes.push({ curve: airT02, colorHex: 0xf472b6, speed: 0.58, count: 6, circuit: 'air' });
+  flowRoutes.push({ curve: airT02, colorHex: 0xf472b6, speed: 0.58, count: 6, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
 
-  // Branch across to T04 MBBR diffusers (drops to Y=-0.48 at Z=-2.69 to pass cleanly UNDER Effluent!)
+  // Branch across T02 → T04 MBBR diffusers:
+  // Water pipes RAS (Y=-0.40, Z=+0.24) & NITRATE (Y=-0.44, Z=+0.65) stay 100% STRAIGHT;
+  // Compressed air line executes a clean twin-45° downward detour loop (Y=-0.48 → -0.64 → -0.48) UNDER both water lines!
+  addPipeTee(gAir, [1.48, -0.375, -2.69], 'x', '-z', 0.036, 0.036, mats.pipeAir);
   const airT04 = addPipeRun(
-    pipingGroup,
+    gAir,
     [
       [1.48, -0.375, -2.69],
       [2.1, -0.375, -2.69],
-      [2.1, -0.48, -2.69],
-      [2.1, -0.48, -2.35],
-      [2.1, -0.44, -2.28],
-      [2.1, -0.44, 1.05],
+      [2.1, -0.48, -2.56],   // 45° offset dipping cleanly 112mm UNDER Effluent (-0.30, Z=-2.46)
+      [2.1, -0.48, 0.08],    // Straight across T02 & center wall sleeve into T04
+      [2.1, -0.64, 0.18],    // 45° bend dipping cleanly UNDER straight RAS (Y=-0.40, Z=+0.24) & NITRATE (Y=-0.44, Z=+0.65)!
+      [2.1, -0.64, 0.76],    // Runs 134–176mm clear below both straight water lines
+      [2.1, -0.48, 0.88],    // 45° return bend rising back up after clearing NITRATE
+      [2.1, -0.48, 1.05],
       [2.1, TANK_FLOOR_Y + 0.1, 1.05],
       [2.1, TANK_FLOOR_Y + 0.1, 1.65],
     ],
     0.032,
     mats.pipeAir,
     mats,
-    [0.22]
+    [0.2]
   );
-  flowRoutes.push({ curve: airT04, colorHex: 0xf472b6, speed: 0.58, count: 8, circuit: 'air' });
+  flowRoutes.push({ curve: airT04, colorHex: 0xf472b6, speed: 0.58, count: 8, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
 
-  // Branch D25 West along trench to T06 sludge digestion diffuser (offset X=-2.62 in trench to clear Odor T06 at X=-2.50!)
+  // Branch D25 West along trench to T06 sludge digestion diffuser:
+  // Routed cleanly INSIDE T07A at X=-2.72 (162mm clear of T07A/T07B concrete wall at X=-2.558!)
+  // Executes a crisp 45° downward detour loop (Y=-0.48 → -0.64 → -0.48) cleanly UNDER straight SLUDGE_01A (Y=-0.44, Z=+0.52)!
   addPipeRun(
-    pipingGroup,
+    gAir,
     [
       [0.55, -0.375, -2.69],
-      [-2.62, -0.375, -2.69],
-      [-2.62, -0.48, -2.69],
-      [-2.62, -0.48, -2.35],
-      [-2.5, -0.48, -2.28],
+      [-2.72, -0.375, -2.69],
+      [-2.72, -0.48, -2.56],  // 45° offset dipping cleanly UNDER WP01B (-0.36, Z=-2.48)
+      [-2.72, -0.48, 0.34],   // Straight across T07A (clear of wall -2.558 & LS-07A -2.88) into T06
+      [-2.72, -0.64, 0.44],   // 45° bend dipping cleanly 148mm UNDER straight SLUDGE_01A (Y=-0.44, Z=+0.52)!
+      [-2.72, -0.64, 0.62],
+      [-2.72, -0.48, 0.72],   // 45° return bend after clearing SLUDGE_01A
+      [-2.72, -0.48, 1.1],
       [-2.5, -0.48, 1.1],
       [-2.5, TANK_FLOOR_Y + 0.1, 1.1],
     ],
     0.02,
     mats.pipeAir,
     mats,
-    [0.45]
+    [0.44]
   );
 
   // =========================================================================
-  // 4. ODOR EXTRACTION & SUB-SLAB TANK VENTILATION
-  //    Low-loss direct duct into QH axial suction eye (Y=+0.36, NO redundant +2.58m ceiling loop!)
+  // 4. ODOR EXTRACTION & SUB-SLAB TANK VENTILATION (100% CLOSED-LOOP → QH → BH)
+  //    Tier G2 inside tanks (Y = -0.58..-0.62) detouring cleanly UNDER all straight water pipes,
+  //    transitioning to Tier-4 Trench Collector (Z=-2.99, Y=-0.49) via 45° elbows & sanitary tees!
   // =========================================================================
 
   // Main suction route (West segment: T01-A/B → Trench Tier 4 Z=-2.99, Y=-0.49 → Bridge X=+1.84 → QH Fan)
   const odorMainCurve = addPipeRun(
-    pipingGroup,
+    gOdor,
     [
-      [-4.9, -0.45, 0.6],
-      [-4.9, -0.45, -2.34], // Existing cast-in-place tank wall sleeve at X=-4.90
-      [-4.9, -0.49, -2.42], // Drops 40mm into Tier-4 deep odor lane inside trench
-      [-4.9, -0.49, -2.99], // Main trench odor collector lane (Z=-2.99, Y=-0.49)
+      [-4.9, -0.49, 0.6],
+      [-4.9, -0.49, -2.99], // Straight out T01-A/T01-B (300mm West of WP01B & SLUDGE_01A) into Tier-4 trench header
       [1.84, -0.49, -2.99], // Runs East cleanly to South-East Bridge Trench (no duplicate pipe!)
       [1.84, -0.49, -4.34], // Bridge Trench East lane
       [1.84, 0.36, -4.34],  // Low riser up ONLY to QH fan axis Y=+0.36
@@ -1156,15 +1497,14 @@ export function buildPipingAndSim(
     mats.pipeOdor,
     mats
   );
-  flowRoutes.push({ curve: odorMainCurve, colorHex: 0xc084fc, speed: 0.44, count: 14, circuit: 'odor_chem' });
+  flowRoutes.push({ curve: odorMainCurve, colorHex: 0xc084fc, speed: 0.44, count: 14, circuit: 'odor_chem', category: 'odor', pipeId: 'PIPE_ODOR' });
 
-  // East odor collector extension (T03 → joins main collector cleanly at T-junction X=+1.84, zero overlap!)
+  // East odor collector extension (T03 → joins main collector cleanly at Sanitary Tee X=+1.84)
+  addPipeTee(gOdor, [1.84, -0.49, -2.99], 'x', '-z', 0.048, 0.048, mats.pipeOdor);
   addPipeRun(
-    pipingGroup,
+    gOdor,
     [
-      [4.2, -0.45, -1.6],
-      [4.2, -0.45, -2.34],
-      [4.2, -0.49, -2.42],
+      [4.2, -0.49, -1.6],
       [4.2, -0.49, -2.99],
       [1.84, -0.49, -2.99],
     ],
@@ -1175,81 +1515,116 @@ export function buildPipingAndSim(
   );
 
   // Manual balancing damper on QH suction duct + low-point condensate drain stub
-  addManualValve(pipingGroup, [1.84, 0.36, -4.72], 'z', 'y', 0.046, mats);
+  addManualValve(gOdor, [1.84, 0.36, -4.72], 'z', 'y', 0.046, mats);
   const condensateStub = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 8), mats.inox304);
   condensateStub.position.set(1.84, 0.14, -4.44);
-  pipingGroup.add(condensateStub);
+  gOdor.add(condensateStub);
   const condensateCap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 8), mats.valveRed);
   condensateCap.position.set(1.84, 0.08, -4.44);
-  pipingGroup.add(condensateCap);
+  gOdor.add(condensateCap);
 
-  // T01-B headspace vertical suction riser tying cleanly into the shared X=-4.90 odor line inside T01-B
+  // T01-B headspace vertical suction riser tying cleanly via Sanitary Tee into shared X=-4.90 odor line
+  addPipeTee(gOdor, [-4.9, -0.49, -1.75], 'z', '-y', 0.048, 0.035, mats.pipeOdor);
+  addSubSlabVentIntake(gOdor, -4.9, -1.75, mats, -0.78);
   addPipeRun(
-    pipingGroup,
+    gOdor,
     [
       [-4.9, -0.78, -1.75],
-      [-4.9, -0.45, -1.75],
+      [-4.9, -0.49, -1.75],
     ],
     0.035,
     mats.pipeOdor,
     mats
   );
 
-  // Odor extraction suction taps with manual balancing dampers from T06 & T02 into Tier-4 collector (Z=-2.99, Y=-0.49)
-  [
-    [-2.5, -0.45, 0.5],
-    [1.0, -0.45, -1.75],
-  ].forEach(([ox, oy, oz]) => {
-    addPipeRun(
-      pipingGroup,
-      [
-        [ox, oy, oz],
-        [ox, -0.45, -2.34],
-        [ox, -0.49, -2.42],
-        [ox, -0.49, -2.99],
-      ],
-      0.035,
-      mats.pipeOdor,
-      mats,
-      [0.72]
-    );
-  });
+  // Shared T06 + T07A Odor Suction Branch along X=-3.28 (completely clear of T07A/T07B concrete wall at X=-2.558!)
+  // Runs at Tier G2 (Y=-0.60) passing 96mm UNDER SLUDGE_01A (-0.44) & 170mm ABOVE T06_OVERFLOW (-0.85),
+  // picks up T07A intake via Sanitary Tee, then rises via 45° elbow into Trench Tier-4 (-0.49)!
+  addSubSlabVentIntake(gOdor, -3.28, 1.25, mats, -0.6);
+  addPipeRun(
+    gOdor,
+    [
+      [-3.28, -0.6, 1.25],
+      [-3.28, -0.6, -2.26],   // Clears SLUDGE_01A (-0.44) by 96mm & T06_OVERFLOW (-0.85) by 170mm
+      [-3.28, -0.49, -2.38],  // 45° elbow rising into Tier-4 Trench plane (100mm above Backwash -0.59, 64mm below WP01B -0.36)
+      [-3.28, -0.49, -2.99],  // Ties into Main Trench Odor Header via Sanitary Tee
+    ],
+    0.032,
+    mats.pipeOdor,
+    mats,
+    [0.74]
+  );
+  addPipeTee(gOdor, [-3.28, -0.49, -2.99], 'x', 'z', 0.048, 0.032, mats.pipeOdor);
+  // T07A headspace suction stub tying into the shared X=-3.28 branch via Sanitary Tee
+  addPipeTee(gOdor, [-3.28, -0.6, -1.78], 'z', '-y', 0.032, 0.026, mats.pipeOdor);
+  addSubSlabVentIntake(gOdor, -3.28, -1.78, mats, -0.76);
+  addPipeRun(
+    gOdor,
+    [
+      [-3.28, -0.76, -1.78],
+      [-3.28, -0.6, -1.78],
+    ],
+    0.026,
+    mats.pipeOdor,
+    mats
+  );
 
-  // 4b. CLOSED-LOOP SUB-SLAB ODOR SUCTION TAPS FOR T04, T05, T07A & T07B (100% SCRUBBED VIA QH → BH!)
-  //     All tank headspace gases are captured under negative pressure into the Tier-4 odor header (Z=-2.99, Y=-0.49)
-  //     and treated through the BH chemical absorption scrubber before exhausting — ZERO direct outdoor venting!
-  const closedLoopOdorTaps: [number, number, number][] = [
-    [2.35, -0.53, 1.72],   // T04 Aerobic MBBR off-gas suction (clears WP02 +2.72, Nitrate -0.42 & RAS -0.36!)
-    [0.35, -0.49, 1.72],   // T05 Clarifier headspace suction (clears RAS -0.36 by 70mm!)
-    [-3.28, -0.45, -1.78], // T07A Buffer tank headspace suction
-    [-2.28, -0.45, -1.78], // T07B Disinfection tank headspace suction (clears Effluent X>=-1.92 & Electrical -2.14!)
+  // T02 & T07B direct north-row headspace odor suction taps at Tier-4 (Y=-0.49, zero water pipe crossings!)
+  const northRowOdorTaps: [number, number, number][] = [
+    [-2.3, -0.49, -1.78],  // T07B headspace suction (108mm East of T07A/T07B wall, 160mm West of Electrical)
+    [1.0, -0.49, -1.75],   // T02 headspace suction (450mm East of airT02, 160mm West of PAC)
   ];
-  closedLoopOdorTaps.forEach(([ox, oy, oz]) => {
-    addSubSlabVentIntake(pipingGroup, ox, oz, mats);
+  northRowOdorTaps.forEach(([ox, oy, oz]) => {
+    addSubSlabVentIntake(gOdor, ox, oz, mats, oy - 0.04);
     addPipeRun(
-      pipingGroup,
+      gOdor,
       [
         [ox, oy, oz],
-        [ox, oy, -2.34],       // Strictly below -0.250 cover slab & clear of interior process piping
-        [ox, -0.49, -2.42],    // Transitions cleanly into Tier-4 odor extraction plane (68mm below WP01B, 126mm below Effluent)
-        [ox, -0.49, -2.99],    // Ties directly into Main Trench odor header → QH Fan → BH Scrubber Tower
+        [ox, -0.49, -2.99],
       ],
       0.028,
       mats.pipeOdor,
       mats,
-      [0.72]
+      [0.68]
     );
+    addPipeTee(gOdor, [ox, -0.49, -2.99], 'x', 'z', 0.048, 0.028, mats.pipeOdor);
+  });
+
+  // T04 & T05 South-row closed-loop odor suction branches:
+  // Route at Tier G2 (Y=-0.62) dipping cleanly UNDER straight RAS (-0.40) & NITRATE (-0.44),
+  // then rise via 45° elbows inside T02 to Tier-4 (-0.49) entering the Main Trench Odor Header!
+  const southRowOdorTaps: [number, number, number][] = [
+    [0.35, -0.62, 1.72],   // T05 headspace suction (clears T04_T05 -0.87 above & RAS -0.40 below!)
+    [2.38, -0.62, 1.72],   // T04 headspace suction (280mm East of airT04, clears NITRATE -0.44 & RAS -0.40 below!)
+  ];
+  southRowOdorTaps.forEach(([ox, oy, oz]) => {
+    addSubSlabVentIntake(gOdor, ox, oz, mats, oy - 0.04);
+    addPipeRun(
+      gOdor,
+      [
+        [ox, oy, oz],
+        [ox, oy, -0.22],       // Crosses center wall cleanly at Y=-0.62 (118-160mm clear below straight water lines!)
+        [ox, -0.49, -0.36],    // 45° elbow rising smoothly to Tier-4 inside T02 headspace
+        [ox, -0.49, -2.99],    // Ties into Main Trench Odor Header via Sanitary Tee
+      ],
+      0.028,
+      mats.pipeOdor,
+      mats,
+      [0.74]
+    );
+    addPipeTee(gOdor, [ox, -0.49, -2.99], 'x', 'z', 0.048, 0.028, mats.pipeOdor);
   });
 
   // =========================================================================
   // 5. FOUR COMPLETELY INDEPENDENT CHEMICAL DOSING LINES (ĐL-01..04 — ZERO MERGING!)
   //    4-Tier Stainless Rack at Z=-4.46 (Y = 0.38, 0.47, 0.56, 0.65)
-  //    Tier-1 Dedicated High Chemical Tray in Trench (Y=-0.175) with NON-CROSSING Lane Order!
+  //    Tier-1 Dedicated High Chemical Tray in Trench (Y=-0.175)
+  //    Tier C Inside Tanks (Y=-0.31, 60mm below cover slab soffit, >=74mm ABOVE Tier W1 water pipes!)
   // =========================================================================
 
   // 5a. ĐL-01 Molasses (Mật rỉ đường — Brown ID 0x6b3a19) → Tier 1 (Y=0.38) → Portal X=+1.38 → East to T03 Anoxic
   const chem1 = addPipeRun(
-    pipingGroup,
+    pChemMolasses,
     [
       [-3.36, 0.38, -4.67],
       [-3.36, 0.38, -4.46],  // Tier 1 (bottom rail)
@@ -1257,22 +1632,23 @@ export function buildPipingAndSim(
       [1.38, 0.38, -4.28],   // Wet Portal lane 4 (Easternmost → turns East immediately, zero crossing!)
       [1.38, -0.175, -4.28], // Tier-1 chemical tray (37mm below Electrical, 49mm+ above Air/Clean!)
       [1.38, -0.175, -2.65],
-      [4.35, -0.175, -2.65],
-      [4.35, -0.175, -2.36], // Crosses 90mm+ ABOVE Effluent (-0.30) before turning down at tank wall!
-      [4.35, -0.34, -2.36],  // Enters existing cast-in-place tank wall sleeve
-      [4.35, -0.75, -1.4],   // Injection point in T03 Anoxic
+      [4.48, -0.175, -2.65], // Shifted to X=+4.48 (280mm East of ODOR T03 & 230mm East of RAS drop!)
+      [4.48, -0.175, -2.36], // Crosses 90mm+ ABOVE Effluent (-0.30) before turning down at tank wall!
+      [4.48, -0.31, -2.36],  // Tier C inside tank (60mm below soffit, strictly clear of all water pipes!)
+      [4.48, -0.31, -1.4],
+      [4.48, -0.75, -1.4],   // Injection point in T03 Anoxic
     ],
     0.014,
     mats.pipeChem,
     mats
   );
-  flowRoutes.push({ curve: chem1, colorHex: 0x34d399, speed: 0.3, count: 7, circuit: 'odor_chem' });
-  addChemColorBand(pipingGroup, [-2.85, 0.38, -4.46], 'x', 0x6b3a19);
-  addChemColorBand(pipingGroup, [1.38, 0.22, -4.28], 'y', 0x6b3a19);
+  flowRoutes.push({ curve: chem1, colorHex: 0x34d399, speed: 0.3, count: 7, circuit: 'odor_chem', category: 'chemical', pipeId: 'PIPE_CHEM_MOLASSES' });
+  addChemColorBand(pChemMolasses, [-2.85, 0.38, -4.46], 'x', 0x6b3a19);
+  addChemColorBand(pChemMolasses, [1.38, 0.22, -4.28], 'y', 0x6b3a19);
 
-  // 5b. ĐL-04 PAC 30% (Keo tụ — Amber ID 0xd97706) → Tier 2 (Y=0.47) → Portal X=+1.22 → West to T04→T05 Overflow Tee
+  // 5b. ĐL-04 PAC 30% (Keo tụ — Amber ID 0xd97706) → Tier 2 (Y=0.47) → Portal X=+1.22 → T04→T05 Overflow Tee
   const chem4 = addPipeRun(
-    pipingGroup,
+    pChemPac,
     [
       [-2.72, 0.38, -4.67],
       [-2.72, 0.47, -4.67],
@@ -1283,21 +1659,21 @@ export function buildPipingAndSim(
       [1.22, -0.175, -2.59], // Main Trench inner chemical lane (60mm South of Z=-2.65)
       [1.16, -0.175, -2.59],
       [1.16, -0.175, -2.36], // Crosses 90mm+ ABOVE Effluent (-0.30) before turning down at tank wall!
-      [1.16, -0.34, -2.36],  // Enters existing cast-in-place tank wall sleeve
-      [1.16, -0.34, 1.1],
-      [1.16, -0.82, 1.1],    // Dedicated PAC injection point right at T04 → T05 overflow pipe!
+      [1.16, -0.31, -2.36],  // Tier C inside tank (44mm+ clear ABOVE RAS -0.40 & 82mm+ ABOVE NITRATE -0.44!)
+      [1.16, -0.31, 1.1],
+      [1.16, -0.79, 1.1],    // Seats cleanly inside upward socket of Sanitary Reducing Tee on T04 → T05 overflow!
     ],
     0.014,
     mats.pipeChem,
     mats
   );
-  flowRoutes.push({ curve: chem4, colorHex: 0xf59e0b, speed: 0.28, count: 7, circuit: 'odor_chem' });
-  addChemColorBand(pipingGroup, [-2.25, 0.47, -4.46], 'x', 0xd97706);
-  addChemColorBand(pipingGroup, [1.22, 0.22, -4.28], 'y', 0xd97706);
+  flowRoutes.push({ curve: chem4, colorHex: 0xf59e0b, speed: 0.28, count: 7, circuit: 'odor_chem', category: 'chemical', pipeId: 'PIPE_CHEM_PAC' });
+  addChemColorBand(pChemPac, [-2.25, 0.47, -4.46], 'x', 0xd97706);
+  addChemColorBand(pChemPac, [1.22, 0.22, -4.28], 'y', 0xd97706);
 
   // 5c. ĐL-03 Na2CO3 99% (Bù kiềm — Slate ID 0x94a3b8) → Tier 3 (Y=0.56) → Portal X=+1.30 → East to T04 Aerotank
   const chem3 = addPipeRun(
-    pipingGroup,
+    pChemNa2co3,
     [
       [-2.08, 0.38, -4.67],
       [-2.08, 0.56, -4.67],
@@ -1308,21 +1684,21 @@ export function buildPipingAndSim(
       [1.3, -0.175, -2.59],  // Main Trench inner chemical lane
       [1.8, -0.175, -2.59],
       [1.8, -0.175, -2.36],  // Crosses 90mm+ ABOVE Effluent (-0.30) before turning down at tank wall!
-      [1.8, -0.34, -2.36],   // Enters existing cast-in-place tank wall sleeve
-      [1.8, -0.34, 0.45],
+      [1.8, -0.31, -2.36],   // Tier C inside tank (44mm+ clear ABOVE RAS -0.40!)
+      [1.8, -0.31, 0.45],
       [1.8, -0.68, 0.45],    // Dedicated Na2CO3 alkalinity dosing point in T04
     ],
     0.014,
     mats.pipeChem,
     mats
   );
-  flowRoutes.push({ curve: chem3, colorHex: 0x94a3b8, speed: 0.28, count: 6, circuit: 'odor_chem' });
-  addChemColorBand(pipingGroup, [-1.65, 0.56, -4.46], 'x', 0x94a3b8);
-  addChemColorBand(pipingGroup, [1.3, 0.22, -4.28], 'y', 0x94a3b8);
+  flowRoutes.push({ curve: chem3, colorHex: 0x94a3b8, speed: 0.28, count: 6, circuit: 'odor_chem', category: 'chemical', pipeId: 'PIPE_CHEM_NA2CO3' });
+  addChemColorBand(pChemNa2co3, [-1.65, 0.56, -4.46], 'x', 0x94a3b8);
+  addChemColorBand(pChemNa2co3, [1.3, 0.22, -4.28], 'y', 0x94a3b8);
 
   // 5d. ĐL-02 Chlorine 70% (Khử trùng — Teal ID 0x14b8a6) → Tier 4 (Y=0.65) → Portal X=+1.14 → West to T07B
   const chem2 = addPipeRun(
-    pipingGroup,
+    pChemChlorine,
     [
       [-1.44, 0.38, -4.67],
       [-1.44, 0.65, -4.67],
@@ -1331,23 +1707,24 @@ export function buildPipingAndSim(
       [1.14, 0.65, -4.28],   // Wet Portal lane 1 (Westernmost → turns West immediately, zero crossing!)
       [1.14, -0.175, -4.28],
       [1.14, -0.175, -2.65], // Main Trench outer chemical lane
-      [-1.8, -0.175, -2.65], // Offset 120mm East of Clean Water drop (-1.92) for zero clash!
-      [-1.8, -0.175, -2.36], // Crosses 130mm+ ABOVE WP01B (-0.36) before turning down at tank wall!
-      [-1.8, -0.34, -2.36],  // Enters existing cast-in-place tank wall sleeve
-      [-1.8, -0.52, -1.5],   // Dedicated Chlorine dosing point at T07B inlet
+      [-1.54, -0.175, -2.65], // Dedicated East lane in T07B (180mm East of POST_FILTER -1.72, 106mm West of T07B/T02 wall!)
+      [-1.54, -0.175, -2.36], // Crosses 130mm+ ABOVE WP01B (-0.36) before turning down at tank wall!
+      [-1.54, -0.31, -2.36],  // Tier C inside T07B
+      [-1.54, -0.31, -1.05],
+      [-1.54, -0.58, -1.05],  // Dedicated Chlorine dosing point directly beside POST_FILTER inlet in T07B
     ],
     0.014,
     mats.pipeChem,
     mats
   );
-  flowRoutes.push({ curve: chem2, colorHex: 0x2dd4bf, speed: 0.32, count: 7, circuit: 'odor_chem' });
-  addChemColorBand(pipingGroup, [-1.05, 0.65, -4.46], 'x', 0x14b8a6);
-  addChemColorBand(pipingGroup, [1.14, 0.22, -4.28], 'y', 0x14b8a6);
+  flowRoutes.push({ curve: chem2, colorHex: 0x2dd4bf, speed: 0.32, count: 7, circuit: 'odor_chem', category: 'chemical', pipeId: 'PIPE_CHEM_CHLORINE' });
+  addChemColorBand(pChemChlorine, [-1.05, 0.65, -4.46], 'x', 0x14b8a6);
+  addChemColorBand(pChemChlorine, [1.14, 0.22, -4.28], 'y', 0x14b8a6);
 
   // Overhead Chlorine Branch to Odor Scrubber BH Sump (lifted to Y=+2.12 — 100% CLEAR WALKWAY!)
-  // Drops at X=+1.06, Z=-6.12 (230mm North of DP pump riser at Z=-5.89 & 111mm clear of BH flanges!)
+  addPipeTee(pChemChlorine, [1.06, 0.65, -4.46], 'x', 'y', 0.014, 0.014, mats.pipeChem);
   addPipeRun(
-    pipingGroup,
+    pChemChlorine,
     [
       [1.06, 0.65, -4.46],
       [1.06, 2.12, -4.46],   // Rises vertically beside portal (accessible branch valve at Y=+1.25)
@@ -1359,22 +1736,25 @@ export function buildPipingAndSim(
     mats.pipeChem,
     mats
   );
-  addManualValve(pipingGroup, [1.06, 1.25, -4.46], 'y', 'z', 0.018, mats);
-  addChemColorBand(pipingGroup, [1.06, 1.6, -4.46], 'y', 0x14b8a6);
+  addManualValve(pChemChlorine, [1.06, 1.25, -4.46], 'y', 'z', 0.018, mats);
+  addChemColorBand(pChemChlorine, [1.06, 1.6, -4.46], 'y', 0x14b8a6);
 
   // =========================================================================
-  // 6. CONSOLIDATED 380V/220V ELECTRICAL CONDUIT NETWORK uPVC D90 + D32 BRANCHES
+  // 6. CONSOLIDATED 380V/220V ELECTRICAL CONDUIT NETWORK (EMBEDDED IN TANK COVER SLAB!)
   //    Exits EP top (-5.05, 1.85, -5.85) → North/East Overhead Dry Tray (Y=+2.86)
   //    → Shared South-East Pipe Entry Portal & Bridge Trench (Lane 6: X=+1.60, Tier-0 Y=-0.085)
   //    → Splits West & East along South Trench Wall (Tank Side: Z=-2.48, Y=-0.085)
-  //    → Waterproof IP67 Junction Boxes & Short Direct Branch Conduits to EVERY Tank Compartment
+  //    → Enters CONCEALED inside 250mm Reinforced Concrete Tank Cover Slab (Y=-0.125, mid-slab!)
+  //      routing cleanly around all maintenance manholes, then exits vertically through waterproof
+  //      IP68 cast-in-place pull-boxes & Inox 304 soffit drop sleeves directly to every submerged unit!
   // =========================================================================
   const ELEC_TRUNK_Y = -0.085;
   const ELEC_TRUNK_Z = -2.48;
+  const ELEC_SLAB_Y = -0.125; // Mid-plane of 250mm concrete cover slab (Y = -0.250 .. 0.000)
 
   // Main feeder + West wing (continuous from EP → Overhead Tray → Shared SE Bridge Trench → West to T01-A)
   addPipeRun(
-    pipingGroup,
+    gElectrical,
     [
       [-5.05, 1.85, -5.85],                 // Exits top of EP control cabinet cleanly
       [-5.05, 2.86, -5.85],
@@ -1386,19 +1766,19 @@ export function buildPipingAndSim(
       [1.6, 2.86, -4.28],                   // Enters consolidated South-East Pipe Entry Portal Frame
       [1.6, ELEC_TRUNK_Y, -4.28],           // Drops down shared Pipe Entry Portal alongside water/air/chemical pipes
       [1.6, ELEC_TRUNK_Y, ELEC_TRUNK_Z],    // Runs South through shared Bridge Trench (Tier-0, 109mm above Suction!)
-      [-5.18, ELEC_TRUNK_Y, ELEC_TRUNK_Z],  // West trunk hugging South trench wall all the way to T01-A (-5.18)!
+      [-5.22, ELEC_TRUNK_Y, ELEC_TRUNK_Z],  // West trunk hugging South trench wall all the way to T01-A (-5.22)!
     ],
     0.034,
     mats.pipeElectrical,
     mats
   );
 
-  // East wing T-branch from shared Bridge Trench entry (X=+1.60) to T03 mixer MX03-A (X=+5.15)
+  // East wing T-branch from shared Bridge Trench entry (X=+1.60) to T03 mixer MX03-A (X=+5.24)
   addPipeRun(
-    pipingGroup,
+    gElectrical,
     [
       [1.6, ELEC_TRUNK_Y, ELEC_TRUNK_Z],    // Splits East at consolidated Bridge Trench T-junction (X=+1.60)
-      [5.15, ELEC_TRUNK_Y, ELEC_TRUNK_Z],   // East trunk hugging South trench wall all the way to T03 MX03-A (+5.15)!
+      [5.24, ELEC_TRUNK_Y, ELEC_TRUNK_Z],   // East trunk hugging South trench wall all the way to T03 MX03-A (+5.24)!
     ],
     0.034,
     mats.pipeElectrical,
@@ -1406,23 +1786,23 @@ export function buildPipingAndSim(
   );
 
   // Inox 304 wall-mount standoff brackets anchoring the red electrical trunk to the South trench wall (Z=-2.42)
-  [-4.8, -3.75, -1.1, 0.65, 2.05, 3.25, 4.65].forEach((bx) => {
+  [-4.8, -3.75, -1.1, 0.65, 2.05, 3.35, 4.65].forEach((bx) => {
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.028, 12), mats.inox304);
     collar.rotation.z = Math.PI / 2;
     collar.position.set(bx, ELEC_TRUNK_Y, ELEC_TRUNK_Z);
-    pipingGroup.add(collar);
+    gElectrical.add(collar);
 
     const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.056, 8), mats.inox304);
     strut.rotation.x = Math.PI / 2;
     strut.position.set(bx, ELEC_TRUNK_Y, -2.45);
-    pipingGroup.add(strut);
+    gElectrical.add(strut);
 
     const plate = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.068, 0.01), mats.castIronPump);
     plate.position.set(bx, ELEC_TRUNK_Y, -2.425);
-    pipingGroup.add(plate);
+    gElectrical.add(plate);
   });
 
-  // Helper: Waterproof IP67 Junction Box (Hộp nối chia ngả chống nước IP67) mounted on Tier-0 trunk
+  // Helper: Waterproof IP67 Junction Box mounted on Tier-0 trunk in trench
   const addIp67JunctionBox = (
     x: number,
     y = ELEC_TRUNK_Y,
@@ -1446,193 +1826,275 @@ export function buildPipingAndSim(
       }
       jb.add(gland);
     }
-    pipingGroup.add(jb);
+    gElectrical.add(jb);
+  };
+
+  // Helper: Cast-in-place IP68 embedded cover-slab pull-box + Inox 304 soffit drop sleeve
+  const addSlabConduitBox = (x: number, z: number) => {
+    const boxGroup = new THREE.Group();
+    boxGroup.position.set(x, ELEC_SLAB_Y, z);
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.072, 0.095), mats.panelCabinet);
+    boxGroup.add(body);
+
+    const redCap = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.018, 0.1), mats.pipeElectrical);
+    redCap.position.y = 0.036;
+    boxGroup.add(redCap);
+
+    // Waterproof stainless soffit sleeve protruding 22mm below tank ceiling (-0.250) with PG21 cable gland
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.125, 12), mats.inox304);
+    sleeve.position.y = -0.095;
+    boxGroup.add(sleeve);
+
+    const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.025, 0.028, 12), mats.castIronPump);
+    gland.position.y = -0.155;
+    boxGroup.add(gland);
+
+    gElectrical.add(boxGroup);
   };
 
   // Waterproof IP67 Main T-Distribution Box where the consolidated SE Bridge Trench feeder meets the South-wall trunk
   addIp67JunctionBox(1.6, ELEC_TRUNK_Y, ELEC_TRUNK_Z, 'none');
 
-  // Helper: Short direct clash-free Tier-0 branch from South-wall Trench Trunk (Y=-0.085, Z=-2.48)
-  // straight into Tank North Wall sleeve (Z=-2.20, Y=-0.32 — strictly 55mm below cover slab soffit -0.250)
-  // without crossing any water, air, chemical, or odor pipes in the trench!
-  const addTankElectricalBranch = (
+  // Helper: Concealed Cover-Slab Electrical Branch
+  // Leaves South-wall Trench IP67 box (Y=-0.085, Z=-2.48) → enters 250mm concrete cover slab at mid-depth (Y=-0.125)
+  // → routes embedded inside concrete slab AROUND all manholes to (dropX, ELEC_SLAB_Y, dropZ)
+  // → exits downward via cast-in-place IP68 box & Inox soffit sleeve straight to submerged equipment!
+  const addConcealedSlabElectricalBranch = (
     bx: number,
-    inTankPoints: [number, number, number][]
+    slabWaypointsXZ: [number, number][],
+    dropPoints: [number, number, number][]
   ) => {
     addIp67JunctionBox(bx);
-    addPipeRun(
-      pipingGroup,
-      [
-        [bx, ELEC_TRUNK_Y, ELEC_TRUNK_Z], // Leaves IP67 junction box hugging South trench wall
-        [bx, -0.32, -2.31],               // Short 45° descent clearing Effluent (-0.30) & WP01B (-0.36) into sleeve
-        ...inTankPoints,
-      ],
-      0.015,
-      mats.pipeElectrical,
-      mats
-    );
+    // Waterproof entry collar where conduit enters North face of cover slab (Z=-2.30)
+    const entryCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.04, 10), mats.inox304);
+    entryCollar.rotation.x = Math.PI / 2;
+    entryCollar.position.set(bx, ELEC_SLAB_Y, -2.31);
+    gElectrical.add(entryCollar);
+
+    const lastSlabXZ = slabWaypointsXZ[slabWaypointsXZ.length - 1];
+    addSlabConduitBox(lastSlabXZ[0], lastSlabXZ[1]);
+
+    const fullPath: [number, number, number][] = [
+      [bx, ELEC_TRUNK_Y, ELEC_TRUNK_Z],
+      [bx, ELEC_SLAB_Y, -2.34],
+      ...slabWaypointsXZ.map(([sx, sz]): [number, number, number] => [sx, ELEC_SLAB_Y, sz]),
+      ...dropPoints,
+    ];
+
+    addPipeRun(gElectrical, fullPath, 0.015, mats.pipeElectrical, mats, undefined, false);
   };
 
-  // 6a. T01-A (WP-01A-A/B 2x0.40kW Sludge Pumps + Float LS-01A) — via X=-5.18 sleeve into T01-A flat sump
-  addTankElectricalBranch(-5.18, [
-    [-5.18, -0.32, 0.9],    // Runs South under ceiling across T01-B → center wall sleeve → T01-A
-    [-4.8, -0.32, 0.9],     // Aligns inside T01-A flat hopper sump (clears sloped concrete wedges!)
-    [-4.8, -3.4, 0.9],      // Drops down to WP-01A-A motor (X=-4.80, Z=+1.10)
-    [-4.8, -3.4, 1.1],
-  ]);
-  // Twin branch to standby pump WP-01A-B (X=-4.40, Z=+1.10)
-  addPipeRun(
-    pipingGroup,
+  // 6a. T01-A (WP-01A-A/B 2x0.40kW Sludge Pumps) — embedded inside cover slab around T01-B & T01-A manholes → drops at (-4.36, +0.86)
+  addConcealedSlabElectricalBranch(
+    -5.22,
     [
-      [-4.8, -3.22, 0.9],
-      [-4.4, -3.22, 0.9],
-      [-4.4, -3.4, 0.9],
-      [-4.4, -3.4, 1.1],
+      [-5.22, 0.86], // Runs South concealed inside cover slab clear of T01-B & T01-A manholes
+      [-4.36, 0.86], // Aligns above T01-A flat sump (240mm East of SLUDGE_01A riser -4.60, 0.83m clear of manhole!)
+    ],
+    [
+      [-4.36, -3.22, 0.86], // Vertical soffit drop straight into T01-A flat sump
+      [-4.4, -3.22, 0.86],
+      [-4.4, -3.4, 0.86],
+      [-4.4, -3.4, 1.1],    // Terminates at WP-01A-B motor head
+    ]
+  );
+  // Twin bottom branch to duty pump WP-01A-A (X=-4.80, Z=+1.10)
+  addPipeRun(
+    gElectrical,
+    [
+      [-4.36, -3.22, 0.86],
+      [-4.8, -3.22, 0.86],
+      [-4.8, -3.4, 0.86],
+      [-4.8, -3.4, 1.1],
     ],
     0.012,
     mats.pipeElectrical,
-    mats
+    mats,
+    undefined,
+    false
   );
 
-  // 6b. T01-B (WP01B-A/B 2x0.40kW Raw Transfer Pumps + Float LS-01B) — via X=-4.40 sleeve (clears WP01B -4.60 & Backwash -4.25)
-  addTankElectricalBranch(-4.4, [
-    [-4.4, -0.32, -1.45],   // Clears WP01B discharge riser (-4.60, -1.25) by 200mm
-    [-4.4, -3.38, -1.45],   // Drops down behind WP01B-B pump motor
-    [-4.35, -3.38, -1.25],  // Terminates at WP01B-B motor head
-  ]);
-  // Twin branch to duty pump WP01B-A (X=-4.85, Z=-1.25)
-  addPipeRun(
-    pipingGroup,
+  // 6b. T01-B (WP01B-A/B 2x0.40kW Raw Transfer Pumps) — embedded inside cover slab to (-4.42, -1.94) (clears manhole, WP01B & Backwash!)
+  addConcealedSlabElectricalBranch(
+    -4.42,
+    [[-4.42, -1.94]],
     [
-      [-4.4, -3.2, -1.45],
-      [-4.85, -3.2, -1.45],
+      [-4.42, -3.22, -1.94], // Vertical drop clear of WP01B (-4.60), Backwash (-4.25), & manhole (-4.10, -1.45)
+      [-4.42, -3.22, -1.45],
+      [-4.35, -3.38, -1.45],
+      [-4.35, -3.38, -1.25], // Terminates at WP01B-B motor head
+    ]
+  );
+  addPipeRun(
+    gElectrical,
+    [
+      [-4.42, -3.22, -1.45],
+      [-4.85, -3.22, -1.45],
       [-4.85, -3.38, -1.45],
-      [-4.85, -3.38, -1.25],
+      [-4.85, -3.38, -1.25], // Terminates at WP01B-A motor head
     ],
     0.012,
     mats.pipeElectrical,
-    mats
+    mats,
+    undefined,
+    false
   );
 
   // 6c. FLOWTECH R250 Electromagnetic Flowmeter (220V power + 4–20mA signal directly below South-wall trunk at X=-3.15)
   addIp67JunctionBox(-3.15, ELEC_TRUNK_Y, ELEC_TRUNK_Z, 'down');
   addPipeRun(
-    pipingGroup,
+    gElectrical,
     [
-      [-3.15, ELEC_TRUNK_Y, ELEC_TRUNK_Z], // Leaves bottom gland of IP67 junction box directly over FLOWTECH R250
-      [-3.15, -0.168, ELEC_TRUNK_Z],       // Drops vertically into FLOWTECH R250 transmitter head top
+      [-3.15, ELEC_TRUNK_Y, ELEC_TRUNK_Z],
+      [-3.15, -0.168, ELEC_TRUNK_Z],
     ],
     0.012,
     mats.pipeElectrical,
-    mats
+    mats,
+    undefined,
+    false
   );
 
-  // 6d. T07A (Level Float Switch LS-07A dry-run interlock for FP07A) — via X=-2.85 sleeve
-  addTankElectricalBranch(-2.85, [
-    [-2.85, -0.32, -1.65],
-    [-2.85, -1.18, -1.65],  // Drops to LS-07A float level sensor inside T07A
-  ]);
+  // 6d. T07A (Level Float Switch LS-07A dry-run interlock for FP07A) — embedded inside cover slab to (-2.88, -1.90)
+  addConcealedSlabElectricalBranch(
+    -2.88,
+    [[-2.88, -1.9]],
+    [[-2.88, -1.18, -1.9]] // Drops straight down (160mm clear of airT06 -2.72 & 170mm clear of Suction -3.05!)
+  );
   const ls07aFloat = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), mats.valveRed);
-  ls07aFloat.position.set(-2.85, -1.2, -1.65);
-  pipingGroup.add(ls07aFloat);
+  ls07aFloat.position.set(-2.88, -1.2, -1.9);
+  gElectrical.add(ls07aFloat);
 
-  // 6e. T07B (WP07B-A/B 2x0.40kW Clean Effluent Pumps) — via X=-2.14 sleeve (220mm West of Clean Water -1.92)
-  addTankElectricalBranch(-2.14, [
-    [-2.14, -0.32, -1.52],  // 170mm North of WP07B effluent riser (-1.92, -1.35)
-    [-2.14, -3.38, -1.52],
-    [-2.12, -3.38, -1.35],  // Terminates at WP07B-A motor head
-  ]);
-  addPipeRun(
-    pipingGroup,
+  // 6e. T07B (WP07B-A/B 2x0.75kW Clean Effluent Pumps) — embedded inside cover slab to (-2.14, -1.92)
+  addConcealedSlabElectricalBranch(
+    -2.14,
+    [[-2.14, -1.92]],
     [
-      [-2.14, -3.2, -1.52],
-      [-1.72, -3.2, -1.52],
+      [-2.14, -3.22, -1.92], // Drops straight down (160mm clear of ODOR -2.30 & 220mm clear of Effluent -1.92!)
+      [-2.14, -3.22, -1.52],
+      [-2.12, -3.38, -1.52],
+      [-2.12, -3.38, -1.35], // Terminates at WP07B-A motor head
+    ]
+  );
+  addPipeRun(
+    gElectrical,
+    [
+      [-2.14, -3.22, -1.52],
+      [-1.72, -3.22, -1.52],
       [-1.72, -3.38, -1.52],
       [-1.72, -3.38, -1.35], // Terminates at WP07B-B motor head
     ],
     0.012,
     mats.pipeElectrical,
-    mats
+    mats,
+    undefined,
+    false
   );
 
-  // 6f. T05 (WP05-A/B 2x0.40kW RAS/WAS Sludge Pumps) — via X=-0.10 sleeve across T02 into T05 flat sump
-  addTankElectricalBranch(-0.1, [
-    [-0.1, -0.32, 0.85],    // Clears T05 D500 stilling well & RAS riser (-0.30, +1.10); strictly inside flat sump!
-    [-0.1, -3.38, 0.85],
-    [-0.12, -3.38, 1.1],    // Terminates at WP05-B motor head
-  ]);
-  addPipeRun(
-    pipingGroup,
+  // 6f. T05 (WP05-A/B 2x0.40kW RAS/WAS Sludge Pumps) — embedded inside cover slab across T02 to (-0.10, +0.56)
+  //     Clears T05 manhole (-0.30, +1.10) by 576mm & North launder by 260mm; steps into flat sump above hopper wedge!
+  addConcealedSlabElectricalBranch(
+    -0.1,
+    [[-0.1, 0.56]],
     [
-      [-0.1, -3.2, 0.85],
-      [-0.48, -3.2, 0.85],
-      [-0.48, -3.38, 0.85],
-      [-0.48, -3.38, 1.1],   // Terminates at WP05-A motor head
+      [-0.1, -3.0, 0.56],   // Drops vertically 100mm above sloped hopper peak (-3.10)
+      [-0.1, -3.0, 0.86],   // Steps cleanly inside flat sump (outside central stilling well!)
+      [-0.1, -3.38, 0.86],
+      [-0.12, -3.38, 1.1],  // Terminates at WP05-B motor head
+    ]
+  );
+  addPipeRun(
+    gElectrical,
+    [
+      [-0.1, -3.2, 0.86],
+      [-0.48, -3.2, 0.86],
+      [-0.48, -3.38, 0.86],
+      [-0.48, -3.38, 1.1],  // Terminates at WP05-A motor head
     ],
     0.012,
     mats.pipeElectrical,
-    mats
+    mats,
+    undefined,
+    false
   );
 
-  // 6g. T04 (WP04-A/B 2x0.75kW Internal Nitrate Recycle Pumps) — via X=+1.45 sleeve across T02 into T04 cage
-  addTankElectricalBranch(1.45, [
-    [1.45, -0.32, 0.48],    // 170mm North of Nitrate Recycle riser (+1.45, +0.65)
-    [1.45, -3.22, 0.48],    // Drops down into WP04 Inox 304 cage
-    [1.25, -3.22, 0.48],
-    [1.25, -3.38, 0.48],
-    [1.25, -3.38, 0.65],    // Terminates at WP04-A motor head
-  ]);
-  addPipeRun(
-    pipingGroup,
+  // 6g. T04 (WP04-A/B 2x0.75kW Internal Nitrate Recycle Pumps) — embedded inside cover slab to (+1.45, +0.44)
+  addConcealedSlabElectricalBranch(
+    1.45,
+    [[1.45, 0.44]],
     [
-      [1.45, -3.22, 0.48],
-      [1.65, -3.22, 0.48],
-      [1.65, -3.38, 0.48],
-      [1.65, -3.38, 0.65],   // Terminates at WP04-B motor head
+      [1.45, -3.22, 0.44],  // Drops straight into WP04 cage (200mm South of RAS, 210mm North of NITRATE!)
+      [1.25, -3.22, 0.44],
+      [1.25, -3.38, 0.44],
+      [1.25, -3.38, 0.65],  // Terminates at WP04-A motor head
+    ]
+  );
+  addPipeRun(
+    gElectrical,
+    [
+      [1.45, -3.22, 0.44],
+      [1.65, -3.22, 0.44],
+      [1.65, -3.38, 0.44],
+      [1.65, -3.38, 0.65],  // Terminates at WP04-B motor head
     ],
     0.012,
     mats.pipeElectrical,
-    mats
+    mats,
+    undefined,
+    false
   );
 
-  // 6h. T02 (WP02-A/B 2x0.40kW Equalization Pumps in East Cage) — via X=+2.52 sleeve (200mm West of WP02 riser +2.72)
-  addTankElectricalBranch(2.52, [
-    [2.52, -0.32, -1.72],   // 170mm North of WP02 discharge riser (+2.72, -1.55)
-    [2.52, -3.38, -1.72],
-    [2.52, -3.38, -1.55],   // Terminates at WP02-A motor head
-  ]);
-  addPipeRun(
-    pipingGroup,
+  // 6h. T02 (WP02-A/B 2x0.40kW Equalization Pumps in East Cage) — embedded inside cover slab to (+2.96, -1.94)
+  addConcealedSlabElectricalBranch(
+    2.96,
+    [[2.96, -1.94]],
     [
-      [2.52, -3.2, -1.72],
-      [2.92, -3.2, -1.72],
+      [2.96, -3.22, -1.94], // Drops straight down (533mm clear of T02 East manhole, 240mm East of WP02 riser!)
+      [2.96, -3.22, -1.72],
       [2.92, -3.38, -1.72],
-      [2.92, -3.38, -1.55],  // Terminates at WP02-B motor head
+      [2.92, -3.38, -1.55], // Terminates at WP02-B motor head
+    ]
+  );
+  addPipeRun(
+    gElectrical,
+    [
+      [2.96, -3.22, -1.72],
+      [2.52, -3.22, -1.72],
+      [2.52, -3.38, -1.72],
+      [2.52, -3.38, -1.55], // Terminates at WP02-A motor head
     ],
     0.012,
     mats.pipeElectrical,
-    mats
+    mats,
+    undefined,
+    false
   );
 
   // 6i. T03 Anoxic Mixers MX03-B (South-West X=+3.85, Z=+1.65) & MX03-A (North-East X=+5.15, Z=-1.65)
-  addTankElectricalBranch(3.85, [
-    [3.85, -0.32, 1.78],    // Runs South under ceiling across T03 cleanly above WP02/T03->T04 overflows
-    [3.85, -3.15, 1.78],    // Drops down along MX03-B stainless guide rail
-    [3.85, -3.15, 1.65],    // Terminates at MX03-B submersible mixer motor
-  ]);
-  addTankElectricalBranch(5.15, [
-    [5.15, -0.32, -1.78],   // East end of Tier-0 trunk capped by IP67 box; feeds MX03-A cleanly
-    [5.15, -3.15, -1.78],   // Drops down along MX03-A stainless guide rail
-    [5.15, -3.15, -1.65],   // Terminates at MX03-A submersible mixer motor
-  ]);
+  addConcealedSlabElectricalBranch(
+    3.85,
+    [[3.85, 1.86]],
+    [
+      [3.85, -3.15, 1.86],  // Drops straight down along MX03-B stainless guide rail (zero horizontal pipes in headspace!)
+      [3.85, -3.15, 1.65],  // Terminates at MX03-B submersible mixer motor
+    ]
+  );
+  addConcealedSlabElectricalBranch(
+    5.24,
+    [[5.24, -1.92]],
+    [
+      [5.24, -3.15, -1.92], // Drops straight down behind MX03-A guide rail (550mm clear of T03 North manhole!)
+      [5.15, -3.15, -1.65], // Terminates at MX03-A submersible mixer motor
+    ]
+  );
 
   // Indoor Overhead Dry Electrical Tray taps (off the unified North/East overhead trunk at Y=+2.86, Z=-7.70)
-  // Corner distribution box at North-East corner + neat vertical drops to AB04-A/B blowers
   addIp67JunctionBox(1.9, 2.86, -7.7, 'none');
   [-3.55, -2.25].forEach((bx) => {
     addIp67JunctionBox(bx, 2.86, -7.7, 'down');
     addPipeRun(
-      pipingGroup,
+      gElectrical,
       [
         [bx, 2.86, -7.7],
         [bx, 0.52, -7.7],
@@ -1640,7 +2102,9 @@ export function buildPipingAndSim(
       ],
       0.014,
       mats.pipeElectrical,
-      mats
+      mats,
+      undefined,
+      false
     );
   });
 
@@ -1830,8 +2294,8 @@ export function buildPipingAndSim(
   for (let k = 0; k < 3; k++) {
     ringSpecs.push({
       tankId: 'T07B',
-      x: -1.92,
-      z: -1.2,
+      x: -1.72,
+      z: -1.05,
       phase: k / 3,
       speed: 0.8,
       minScale: 0.35,
@@ -3215,7 +3679,7 @@ export function buildPipingAndSim(
     }
     mbbrInstanced.instanceMatrix.needsUpdate = true;
 
-    // Pipe flow tracer beads driven by individual pump circuit velocities & phases
+    // Pipe flow tracer beads driven by individual pump circuit velocities & per-group visibility
     let idx = 0;
     for (let r = 0; r < flowRoutes.length; r++) {
       const route = flowRoutes[r];
@@ -3223,7 +3687,10 @@ export function buildPipingAndSim(
       const vel = circuitVel[cId];
       const absVel = Math.abs(vel);
       const cPhase = circuitPhase[cId];
-      const beadScale = THREE.MathUtils.smoothstep(absVel, 0.02, 0.22) * (0.85 + Math.min(absVel, 2.0) * 0.18);
+      const pipeOn = pipeVisibleById[route.pipeId] !== false;
+      const beadScale = pipeOn
+        ? THREE.MathUtils.smoothstep(absVel, 0.02, 0.22) * (0.85 + Math.min(absVel, 2.0) * 0.18)
+        : 0;
       for (let j = 0; j < route.count; j++) {
         const rawU = j / route.count + cPhase * route.speed * 0.25;
         const u = rawU - Math.floor(rawU);
@@ -3427,6 +3894,63 @@ export function buildPipingAndSim(
     );
   };
 
+  const setPipeVisibility = (visibility: PipeVisibilityMap) => {
+    const categoryHasVisible: Record<PipeCategoryId, boolean> = {
+      raw: false,
+      process: false,
+      clean: false,
+      air: false,
+      inox: false,
+      odor: false,
+      chemical: false,
+      electrical: false,
+    };
+    let anyVisible = false;
+
+    for (let i = 0; i < PIPE_ITEMS.length; i++) {
+      const item = PIPE_ITEMS[i];
+      const vis = visibility[item.id] !== false;
+      pipeVisibleById[item.id] = vis;
+      const node = pipeGroupsById[item.id];
+      if (node) node.visible = vis;
+      if (vis) {
+        categoryHasVisible[item.categoryId] = true;
+        anyVisible = true;
+      }
+    }
+
+    (Object.keys(pipeGroupsByCategory) as PipeCategoryId[]).forEach((cat) => {
+      pipeGroupsByCategory[cat].visible = categoryHasVisible[cat];
+    });
+    indoorRacksGroup.visible = anyVisible;
+
+    // Immediately sync pipe tracer beads so toggling works even when simulation is paused
+    let idx = 0;
+    for (let r = 0; r < flowRoutes.length; r++) {
+      const route = flowRoutes[r];
+      const cId = CIRCUIT_INDEX[route.circuit];
+      const vel = circuitVel[cId];
+      const absVel = Math.abs(vel);
+      const cPhase = circuitPhase[cId];
+      const beadScale =
+        pipeVisibleById[route.pipeId] !== false
+          ? THREE.MathUtils.smoothstep(absVel, 0.02, 0.22) * (0.85 + Math.min(absVel, 2.0) * 0.18)
+          : 0;
+      for (let j = 0; j < route.count; j++) {
+        const rawU = j / route.count + cPhase * route.speed * 0.25;
+        const u = rawU - Math.floor(rawU);
+        route.curve.getPointAt(u, _pos);
+        _dummy.position.copy(_pos);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.setScalar(beadScale);
+        _dummy.updateMatrix();
+        particleInstanced.setMatrixAt(idx, _dummy.matrix);
+        idx++;
+      }
+    }
+    particleInstanced.instanceMatrix.needsUpdate = true;
+  };
+
   updateSimulation(0, 0, 1);
 
   return {
@@ -3435,6 +3959,7 @@ export function buildPipingAndSim(
     pipeSimGroup,
     setSimActive,
     setFlowParticlesVisible,
+    setPipeVisibility,
     setTheme,
     setPumpStates,
     updateSimulation,

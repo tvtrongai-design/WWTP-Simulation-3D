@@ -104,6 +104,20 @@ export type PipeCategoryId =
   | 'chemical'
   | 'electrical';
 
+export type PipeGroupVisibility = Record<PipeCategoryId, boolean>;
+export type PipeVisibilityMap = Record<string, boolean>;
+
+export const DEFAULT_PIPE_GROUP_VISIBILITY: PipeGroupVisibility = {
+  raw: true,
+  process: true,
+  clean: true,
+  air: true,
+  inox: true,
+  odor: true,
+  chemical: true,
+  electrical: true,
+};
+
 export interface PipeSpec {
   id: string;
   code: string;
@@ -691,7 +705,7 @@ export const PIPE_LEGEND: PipeLegendItem[] = [
   {
     id: 'air',
     label: 'Khí nén phân phối sục khí',
-    spec: 'HDPE D60/D25 · Cấp đĩa khí T02, T04, T06',
+    spec: 'HDPE D60/D25 · Co 45° lượn qua ống nước → T02, T04, T06',
     color: '#ec4899',
     hex: 0xec4899,
   },
@@ -725,8 +739,8 @@ export const PIPE_LEGEND: PipeLegendItem[] = [
   },
   {
     id: 'electrical',
-    label: 'Ống luồn cáp điện 380V (sát mặt bể)',
-    spec: 'uPVC D90/D32 · Tủ EP → Trục khô → Sát vách bể XLNT',
+    label: 'Ống luồn cáp điện 380V (âm sàn nắp bể)',
+    spec: 'uPVC D90/D32 · Sát vách bể → Âm sàn nắp BTCT → Thiết bị chìm',
     color: '#dc2626',
     hex: 0xdc2626,
   },
@@ -760,10 +774,10 @@ export const PIPE_ITEMS: PipeSpec[] = [
     material: 'uPVC PN10',
     diameter: 'DN50 (PVC D60)',
     routeFromTo: 'Bơm chìm WP-01A-A/B (T01-A) → Bể chứa bùn T06',
-    elevationZone: 'Nội bộ cụm bể (cốt -0,48m dưới nắp bể)',
-    flowSpec: 'Bơm định kỳ 15 phút/ngày · Van khóa cách ly',
+    elevationZone: 'Nội bộ cụm bể — Tầng nước W1 đi thẳng (cốt -0,44m, treo ty ren Inox)',
+    flowSpec: 'Bơm định kỳ 15 phút/ngày · Co lơi 90° chống nghẹt bùn · Van khóa cách ly',
     summary:
-      'Dẫn bùn lắng từ phễu đáy ngăn kỵ khí T01-A sang bể chứa và phân hủy hiếu khí bùn T06, có lắp van khóa tay quay dễ thao tác qua nắp thăm.',
+      'Dẫn bùn lắng đi thẳng từ phễu đáy ngăn kỵ khí T01-A sang bể chứa bùn T06 bằng phụ kiện co lơi 90° chuyên dụng nước thải, tách hoàn toàn khỏi tuyến ống khí nén T06 (lượn dưới) và ống thu mùi.',
     cameraPos: [-5.4, 2.4, 4.8],
     cameraTarget: [-3.7, -1.0, 0.75],
   },
@@ -845,10 +859,10 @@ export const PIPE_ITEMS: PipeSpec[] = [
     material: 'uPVC PN10',
     diameter: 'DN50 (PVC D60)',
     routeFromTo: 'Bơm WP04-A/B (Bể hiếu khí T04) → Bể thiếu khí Anoxic T03',
-    elevationZone: 'Nội bộ cụm sinh học (cốt -0,42m)',
-    flowSpec: 'Q = 3,0 m³/h (150–200% Q_in) · Khử Nitơ tổng T-N < 15 mg/l',
+    elevationZone: 'Nội bộ cụm sinh học — Tầng nước W1 đi thẳng (cốt -0,44m)',
+    flowSpec: 'Q = 3,0 m³/h (150–200% Q_in) · Ưu tiên đi thẳng, co lơi 90° giảm tổn thất',
     summary:
-      'Bơm tuần hoàn dịch hỗn hợp giàu Nitrate (NO₃⁻) từ cuối ngăn hiếu khí T04 ngược về đầu bể Anoxic T03 để thực hiện quá trình khử Nitrat hóa thành khí N₂.',
+      'Bơm tuần hoàn dịch hỗn hợp giàu Nitrate (NO₃⁻) đi thẳng từ bể hiếu khí T04 ngược về đầu bể Anoxic T03 bằng co lơi 90° và giá treo ty ren Inox; các ống khí nén và thu mùi cắt ngang đều lượn tránh bên dưới.',
     cameraPos: [4.2, 2.2, 4.4],
     cameraTarget: [2.8, -0.9, 0.65],
   },
@@ -859,13 +873,13 @@ export const PIPE_ITEMS: PipeSpec[] = [
     categoryId: 'process',
     categoryLabel: 'Nước công nghệ, tràn & cấp lọc',
     color: '#2563eb',
-    material: 'uPVC PN10 + Lược chắn giá thể Inox 8mm',
+    material: 'uPVC PN10 + Tê châm PAC + Lược chắn giá thể Inox 8mm',
     diameter: 'PVC D114',
     routeFromTo: 'Bể hiếu khí MBBR T04 → Ống lắng trung tâm D500 bể T05',
-    elevationZone: 'Xuyên vách ngăn T04/T05 (cốt -0,87m)',
-    flowSpec: 'Tự chảy thủy lực ΔH = 50mm · Châm PAC tại điểm hòa trộn',
+    elevationZone: 'Xuyên vách ngăn T04/T05 — Tầng tràn W2 (cốt -0,87m)',
+    flowSpec: 'Tự chảy thủy lực ΔH = 50mm · Tê giảm châm PAC 30% ngay đầu vào',
     summary:
-      'Dẫn dịch bùn hoạt tính từ bể MBBR T04 (giữ lại giá thể bằng lược khe 8mm) đi vào ống phân phối trung tâm của bể lắng sinh học T05.',
+      'Dẫn dịch bùn hoạt tính từ bể MBBR T04 (giữ lại giá thể bằng lược khe 8mm, tích hợp tê giảm nhận hóa chất PAC 30%) đi thẳng vào ống phân phối trung tâm của bể lắng sinh học T05.',
     cameraPos: [1.5, 2.1, 4.6],
     cameraTarget: [0.4, -1.0, 1.1],
   },
@@ -876,13 +890,13 @@ export const PIPE_ITEMS: PipeSpec[] = [
     categoryId: 'raw',
     categoryLabel: 'Nước thải thô, bùn & rửa lọc',
     color: '#b45309',
-    material: 'uPVC PN10',
+    material: 'uPVC PN10 · Co lơi 90° & Tê phân dòng RAS/WAS',
     diameter: 'DN50 (PVC D60)',
-    routeFromTo: 'Bơm bùn WP05-A/B (Đáy phễu T05) → Bể thiếu khí Anoxic T03',
-    elevationZone: 'Nội bộ cụm bể (cốt -0,36m dưới nắp bể)',
-    flowSpec: 'Tuần hoàn sinh khối 50–100% Q duy trì MLSS ổn định',
+    routeFromTo: 'Bơm bùn WP05-A/B (Đáy phễu T05) → Tê phân dòng → Bể Anoxic T03',
+    elevationZone: 'Nội bộ cụm bể — Tầng nước W1 đi thẳng (cốt -0,40m, Z = +0,24m)',
+    flowSpec: 'Tuần hoàn sinh khối 50–100% Q · Đi thẳng tuyệt đối, 0 giao cắt',
     summary:
-      'Hút bùn hoạt tính lắng tại phễu đáy T05 tuần hoàn về bể Anoxic T03 để duy trì mật độ vi sinh vật xử lý BOD và Nitơ ổn định trong cụm A-O/MBBR.',
+      'Hút bùn hoạt tính từ phễu đáy T05 qua tê phân dòng RAS/WAS đi thẳng liên tục sang bể Anoxic T03 bằng co lơi 90° hạn chế tắc bùn; ống hóa chất đi phía trên (-0,31m) và ống khí/mùi lượn tránh phía dưới (-0,62m/-0,64m).',
     cameraPos: [2.2, 2.6, 4.4],
     cameraTarget: [1.9, -0.7, 0.45],
   },
@@ -893,13 +907,13 @@ export const PIPE_ITEMS: PipeSpec[] = [
     categoryId: 'raw',
     categoryLabel: 'Nước thải thô, bùn & rửa lọc',
     color: '#b45309',
-    material: 'uPVC PN10',
+    material: 'uPVC PN10 · Tê phân dòng & Co lơi 90°',
     diameter: 'DN50 (PVC D60)',
-    routeFromTo: 'Ngã ba van phân dòng WP05 (T05) → Bể chứa bùn T06',
-    elevationZone: 'Nội bộ cụm bể (cốt -0,36m)',
+    routeFromTo: 'Tê phân dòng WP05 (T05) → Bể chứa bùn T06',
+    elevationZone: 'Nội bộ cụm bể — Tầng nước W1 đi thẳng (cốt -0,40m, Z = +0,24m)',
     flowSpec: 'Xả bùn dư định kỳ kiểm soát tuổi bùn SRT',
     summary:
-      'Nhánh trích xả bùn dư từ đầu đẩy bơm WP05 qua van khóa tay quay về bể chứa và phân hủy bùn T06 khi nồng độ bùn sinh học tăng cao.',
+      'Nhánh trích xả bùn dư tách từ tê phân dòng đầu đẩy bơm WP05 qua van khóa tay quay đi thẳng về bể chứa bùn T06.',
     cameraPos: [-1.2, 2.2, 4.2],
     cameraTarget: [-1.2, -0.8, 0.35],
   },
@@ -1049,10 +1063,10 @@ export const PIPE_ITEMS: PipeSpec[] = [
     material: 'HDPE PN10',
     diameter: 'HDPE D60 (trục chính) & D25 (nhánh T06)',
     routeFromTo: 'Mặt bích chuyển đổi cửa mương → Mương KT (Z=-2,69m) → 21 đĩa khí T02, T04, T06',
-    elevationZone: 'Tầng 3 mương KT (Y=-0,375m) → Giàn phân phối đáy bể',
+    elevationZone: 'Tầng 3 mương KT (-0,375m) → Lượn vòng co 45° (-0,64m) tránh ống nước → Đáy bể',
     flowSpec: 'Cấp khí hòa tan DO 2–4 mg/l cho T04 MBBR, khuấy T02 & tiêu hủy bùn T06',
     summary:
-      'Phân phối khí nén đều đến 21 đĩa thổi khí tinh/thô tại 3 bể T02, T04 và T06; mỗi nhánh đều bố trí van chỉnh lưu lượng riêng giúp cân bằng oxy hòa tan.',
+      'Phân phối khí nén qua các tê chia nhánh đến 21 đĩa thổi khí tại T02, T04 và T06; tại mọi vị trí giao cắt với ống nước/bùn (RAS, Nitrate, xả bùn T01-A, xả sạch), ống khí chủ động lượn vòng xuống dưới bằng cặp co 45° để nhường ống nước đi thẳng hoàn toàn.',
     cameraPos: [3.8, 2.5, 1.8],
     cameraTarget: [0.6, -1.0, -1.6],
   },
@@ -1063,13 +1077,13 @@ export const PIPE_ITEMS: PipeSpec[] = [
     categoryId: 'odor',
     categoryLabel: 'Thu gom khí mùi 100% về tháp BH',
     color: '#9333ea',
-    material: 'HDPE / uPVC kháng ăn mòn H₂S',
+    material: 'HDPE / uPVC kháng ăn mòn H₂S · Tê thu mùi & Co 45°',
     diameter: 'D114 / D90 (trục chính) & D60 (nhánh từng ngăn)',
     routeFromTo: 'Toàn bộ ngăn T01-A, T01-B, T02, T03, T04, T05, T06, T07A, T07B → Quạt QH → Tháp BH',
-    elevationZone: 'Tầng 4 mương KT (Z=-2,99m, Y=-0,49m) → Vào thẳng tâm quạt QH (+0,36m)',
-    flowSpec: 'Hút âm áp khép kín 100% · Không xả khí mùi trực tiếp ra môi trường',
+    elevationZone: 'Trong bể đi tầng khí G2 (-0,60m/-0,62m dưới ống nước) → Trục mương Tầng 4 (-0,49m)',
+    flowSpec: 'Hút âm áp khép kín 100% · Nhánh T06/T07A dùng chung trục né vách ngăn BTCT',
     summary:
-      'Thu gom triệt để 100% khí thải và khí mùi từ toàn bộ các ngăn bể dưới nắp đan về trục góp tầng 4, đi thấp tổn thất nhỏ vào tâm quạt ly tâm QH (có nhánh xả nước ngưng) để xử lý hóa chất trong tháp hấp thụ BH.',
+      'Thu gom triệt để 100% khí mùi từ tất cả các ngăn bể qua rọ thu và tê nhánh, đi thấp lượn tránh hoàn toàn bên dưới các tuyến ống nước thẳng trong bể rồi nâng bằng co 45° về trục góp tầng 4 vào tâm quạt QH và tháp hấp thụ BH.',
     cameraPos: [4.6, 2.4, -1.4],
     cameraTarget: [0.4, -0.35, -3.3],
   },
@@ -1144,21 +1158,31 @@ export const PIPE_ITEMS: PipeSpec[] = [
   {
     id: 'PIPE_ELECTRICAL',
     code: 'P-EL380',
-    name: 'Hệ thống ống luồn cáp điện 380V/220V (Trục chính sát mặt bể)',
+    name: 'Hệ thống ống luồn cáp điện 380V/220V (Âm sàn BTCT nắp bể)',
     categoryId: 'electrical',
-    categoryLabel: 'Ống luồn cáp điện 380V (sát mặt bể)',
+    categoryLabel: 'Ống luồn cáp điện 380V (âm sàn nắp bể)',
     color: '#dc2626',
-    material: 'uPVC chịu lực chống cháy + Hộp nối kín nước IP67',
-    diameter: 'D90 (trục chính) & D32/D25 (nhánh thiết bị)',
-    routeFromTo: 'Tủ điện EP → Máng treo tường Bắc/Đông (+2,86m) → Cửa gom chung Đông-Nam cùng ống nước → Vách Nam mương (Z=-2,48m)',
-    elevationZone: 'Máng treo tường Bắc/Đông (+2,86m) → Tầng trên cùng mương nhánh & sát mặt bể (Z=-2,48m, Y=-0,085m)',
-    flowSpec: '380V/3P/50Hz · Gom chung cửa kỹ thuật Đông-Nam · 0 giao cắt ống nước/khí · Hộp nối IP67',
+    material: 'uPVC chịu lực chống cháy + Hộp kéo dây âm sàn IP68 + Ống chờ Inox 304',
+    diameter: 'D90 (trục chính mương) & D32/D25 (nhánh âm sàn nắp bể)',
+    routeFromTo: 'Tủ điện EP → Cửa gom Đông-Nam → Vách Nam mương (-0,085m) → Đi âm giữa sàn nắp bể (-0,125m) → Rơi thẳng xuống bơm/khuấy chìm',
+    elevationZone: 'Trục mương (Z=-2,48m, Y=-0,085m) → Đi âm trong sàn BTCT nắp bể dày 250mm (Y=-0,125m)',
+    flowSpec: '380V/3P/50Hz · Né 100% nắp thăm bảo trì · 0 ống điện treo ngang trong không gian bể',
     summary:
-      'Tuyến cáp điện động lực từ tủ EP đi gọn trên máng treo cao +2,86m dọc tường Bắc và tường Đông nhà điều hành, hạ xuống qua cùng cửa kỹ thuật và mương nhánh Đông-Nam với các tuyến ống nước (tầng khô trên cùng Y=-0,085m, cao hơn ống hút bơm 109 mm), sau đó rẽ T sang hai phía Tây–Đông áp sát mặt cụm bể xử lý (Z=-2,48m) để cấp nguồn trực tiếp vào từng ngăn bể và đồng hồ FLOWTECH.',
+      'Từ tủ điện EP qua cửa gom kỹ thuật Đông-Nam ra trục chính sát mặt bể trong mương kỹ thuật, toàn bộ các nhánh cấp nguồn cho bơm chìm (WP-01A, WP01B, WP02, WP04, WP05, WP07B), máy khuấy MX03 và phao LS-07A đều đi âm giữa bản sàn bê tông nắp bể dày 250 mm (cốt -0,125 m, né hoàn toàn các nắp thăm), bố trí hộp kéo dây chống thấm IP68 và ống luồn Inox 304 xuyên đáy nắp thả dọc thẳng xuống từng thiết bị chìm.',
     cameraPos: [-0.4, 2.8, 1.4],
     cameraTarget: [-0.4, -0.2, -2.48],
   },
 ];
+
+export function createAllPipeVisibility(visible: boolean): PipeVisibilityMap {
+  const map: PipeVisibilityMap = {};
+  for (let i = 0; i < PIPE_ITEMS.length; i++) {
+    map[PIPE_ITEMS[i].id] = visible;
+  }
+  return map;
+}
+
+export const DEFAULT_PIPE_VISIBILITY: PipeVisibilityMap = createAllPipeVisibility(true);
 
 // Table 4.3 from Technical Report 12.11
 export const WATER_QUALITY_TABLE: WaterQualityRow[] = [

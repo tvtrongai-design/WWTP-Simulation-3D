@@ -24,7 +24,10 @@ import {
 import {
   CAMERA_PRESETS,
   ConcreteMode,
+  PIPE_ITEMS,
   PIPE_LEGEND,
+  PipeCategoryId,
+  PipeVisibilityMap,
   ThemeMode,
 } from '../data/wwtpData';
 import { ExplodeSegments, LayerVisibility } from '../three/WWTPScene';
@@ -48,6 +51,8 @@ interface BottomControlDockProps {
   onChangeConcreteMode: (mode: ConcreteMode) => void;
   layers: LayerVisibility;
   onToggleLayer: (key: keyof LayerVisibility) => void;
+  pipeVisibility?: PipeVisibilityMap;
+  onTogglePipeCategory?: (categoryId: PipeCategoryId) => void;
   compactView: boolean;
   onToggleCompactView: () => void;
   explode: number;
@@ -124,6 +129,8 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onChangeConcreteMode,
   layers,
   onToggleLayer,
+  pipeVisibility,
+  onTogglePipeCategory,
   compactView,
   onToggleCompactView,
   explode,
@@ -714,26 +721,55 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 <span>Tốc độ dòng: {simSpeed.toFixed(1)}× (Q = {(2.2 * simSpeed).toFixed(1)} m³/h)</span>
               </div>
 
-              {/* P&ID Pipe Color Coding Legend */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1.5 pt-1.5 border-t border-slate-200 dark:border-slate-800">
-                {PIPE_LEGEND.map((item) => (
-                  <div key={item.id} className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-3.5 h-2 rounded-[2px] shrink-0 border border-black/15 dark:border-white/20"
-                      style={
-                        item.metallic
-                          ? {
-                              background:
-                                'linear-gradient(180deg, #f8fafc 0%, #cbd5e1 50%, #94a3b8 100%)',
-                            }
-                          : { backgroundColor: item.color }
-                      }
-                    />
-                    <span className="text-[11px] font-medium truncate" title={`${item.label} — ${item.spec}`}>
-                      {item.label}
-                    </span>
-                  </div>
-                ))}
+              {/* Interactive P&ID Pipe Category Toggle Legend */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-2 gap-y-1 pt-1.5 border-t border-slate-200 dark:border-slate-800">
+                {PIPE_LEGEND.map((item) => {
+                  const catPipes = PIPE_ITEMS.filter((p) => p.categoryId === item.id);
+                  const activeInCat = layers.piping
+                    ? catPipes.filter((p) => (pipeVisibility ? pipeVisibility[p.id] !== false : true)).length
+                    : 0;
+                  const isOff = activeInCat === 0;
+                  const isPartial = activeInCat > 0 && activeInCat < catPipes.length;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onTogglePipeCategory?.(item.id)}
+                      title={`${isOff ? 'Bật' : 'Tắt'} nhóm: ${item.label} — ${item.spec}`}
+                      className={`flex items-center gap-1.5 px-1.5 py-1 rounded text-left min-w-0 transition-colors cursor-pointer ${
+                        isOff
+                          ? 'opacity-45 hover:opacity-80'
+                          : isDark
+                            ? 'hover:bg-slate-800/80'
+                            : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-2 rounded-[2px] shrink-0 border border-black/15 dark:border-white/20"
+                        style={
+                          item.metallic
+                            ? {
+                                background:
+                                  'linear-gradient(180deg, #fef08a 0%, #eab308 50%, #a16207 100%)',
+                              }
+                            : { backgroundColor: item.color }
+                        }
+                      />
+                      <span
+                        className={`text-[11px] font-medium truncate ${
+                          isOff ? 'line-through text-slate-400 dark:text-slate-500' : ''
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                      {isPartial && (
+                        <span className="font-mono text-[9.5px] font-semibold tabular-nums text-amber-600 dark:text-amber-400 shrink-0">
+                          {activeInCat}/{catPipes.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

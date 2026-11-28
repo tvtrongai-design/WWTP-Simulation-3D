@@ -5,7 +5,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   CAMERA_PRESETS,
   ConcreteMode,
+  DEFAULT_PIPE_VISIBILITY,
   EQUIPMENT_ITEMS,
+  PipeVisibilityMap,
   TANKS,
   ThemeMode,
   getEntityInfo,
@@ -162,7 +164,9 @@ export class WWTPSceneController {
   private projectOutlet!: ProjectOutletResult;
   private nightLighting!: NightLightingResult;
 
+  private subGroundMesh!: THREE.Mesh;
   private gridHelper!: THREE.GridHelper;
+  private datumFrame!: THREE.LineSegments;
   private keyLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private rimLight!: THREE.DirectionalLight;
@@ -209,6 +213,25 @@ export class WWTPSceneController {
   private t02WaterLevelM = 3.0;
   private t02VolumeM3 = 27.26;
   private t02Accumulating = true;
+  private pipingLayerEnabled = true;
+  private waterAndSimEnabled = true;
+  private pipeVisibility: PipeVisibilityMap = { ...DEFAULT_PIPE_VISIBILITY };
+
+  // AR View state (transparent camera overlay, lens FOV calibration, model lock & gyroscope orbit sync)
+  private arMode = false;
+  private arFov = 54;
+  private arShowGuide = true;
+  private arLockModel = false;
+  private arGyroEnabled = false;
+  private arGyroHasBaseline = false;
+  private arGyroBaseAlpha = 0;
+  private arGyroBaseBeta = 0;
+  private arGyroTargetDeltaAzimuth = 0;
+  private arGyroTargetDeltaPolar = 0;
+  private arGyroAppliedAzimuth = 0;
+  private arGyroAppliedPolar = 0;
+  private readonly _arGyroOffset = new THREE.Vector3();
+  private readonly _arGyroSpherical = new THREE.Spherical();
 
   // Lightweight browser/WebGL performance monitor state (throttled 500ms when open)
   private perfMonitorEnabled = false;
@@ -336,6 +359,7 @@ export class WWTPSceneController {
       this.renderer = new THREE.WebGLRenderer({
         antialias: !this.isSoftwareGl,
         powerPreference: 'high-performance',
+        alpha: true,
       });
     } catch {
       this.callbacks.onWebGLError?.('Trình duyệt không hỗ trợ WebGL.');
@@ -599,14 +623,14 @@ export class WWTPSceneController {
 
   private buildSiteContext() {
     // Architectural reference ground plane at Y = -4.02 (beneath tank foundation) & subtle site grid
-    const subGround = new THREE.Mesh(
+    this.subGroundMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(80, 80),
       this.mats.groundApron
     );
-    subGround.rotation.x = -Math.PI / 2;
-    subGround.position.set(0, -4.04, -2);
-    subGround.receiveShadow = true;
-    this.scene.add(subGround);
+    this.subGroundMesh.rotation.x = -Math.PI / 2;
+    this.subGroundMesh.position.set(0, -4.04, -2);
+    this.subGroundMesh.receiveShadow = true;
+    this.scene.add(this.subGroundMesh);
 
     // Technical BIM reference grid at ground level (+0.000) surrounding tank pit
     this.gridHelper = new THREE.GridHelper(32, 32, 0x64748b, 0x94a3b8);
@@ -616,19 +640,70 @@ export class WWTPSceneController {
     this.scene.add(this.gridHelper);
 
     // Subtle ground elevation boundary frame at Y = 0.000 (site level indicator)
-    const datumFrame = new THREE.LineSegments(
+    this.datumFrame = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(15.6, 0.01, 13.6)),
       new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35 })
     );
-    datumFrame.position.set(-0.6, 0.0, -2.5);
-    this.scene.add(datumFrame);
+    this.datumFrame.position.set(-0.6, 0.0, -2.5);
+    this.scene.add(this.datumFrame);
   }
 
   private applyThemeInternal() {
+    if (this.arMode) {
+      this.scene.background = null;
+      this.scene.fog = null;
+      this.renderer.setClearColor(0x000000, 0);
+
+      // Calibrated outdoor daylight lighting so BIM geometry remains crisp over live site video
+      this.hemiLight.color.setHex(0xf0f9ff);
+      this.hemiLight.groundColor.setHex(0x94a3b8);
+      this.hemiLight.intensity = 1.1;
+      this.keyLight.color.setHex(0xfffbeb);
+      this.keyLight.intensity = 1.65;
+      this.rimLight.intensity = 0.72;
+
+      if (this.subGroundMesh) this.subGroundMesh.visible = false;
+      if (this.gridHelper) {
+        this.gridHelper.visible = this.arShowGuide;
+        (this.gridHelper.material as THREE.Material).opacity = 0.36;
+      }
+      if (this.datumFrame) {
+        this.datumFrame.visible = this.arShowGuide;
+        (this.datumFrame.material as THREE.LineBasicMaterial).color.setHex(0x38bdf8);
+        (this.datumFrame.material as THREE.LineBasicMaterial).opacity = 0.78;
+      }
+
+      this.nightLighting?.setTheme('light-bim');
+      this.projectInlet?.setTheme('light-bim');
+      this.projectOutlet?.setTheme('light-bim');
+      this.piping?.setTheme('light-bim');
+      this.mats.applyTheme('light-bim', this.concreteMode);
+
+      this.highlightBoxes.forEach((lines) => {
+        (lines.material as THREE.LineBasicMaterial).color.setHex(0x38bdf8);
+      });
+      if (this.explodeGuideLines) {
+        (this.explodeGuideLines.material as THREE.LineDashedMaterial).color.setHex(0x38bdf8);
+      }
+      return;
+    }
+
     const isDark = this.theme === 'dark-studio';
     const bgHex = isDark ? 0x0b1220 : 0xeef2f6;
     this.scene.background = new THREE.Color(bgHex);
     this.scene.fog = new THREE.FogExp2(bgHex, 0.014);
+    this.renderer.setClearColor(bgHex, 1);
+
+    if (this.subGroundMesh) this.subGroundMesh.visible = true;
+    if (this.gridHelper) {
+      this.gridHelper.visible = true;
+      (this.gridHelper.material as THREE.Material).opacity = 0.25;
+    }
+    if (this.datumFrame) {
+      this.datumFrame.visible = true;
+      (this.datumFrame.material as THREE.LineBasicMaterial).color.setHex(0x0284c7);
+      (this.datumFrame.material as THREE.LineBasicMaterial).opacity = 0.35;
+    }
 
     // Dim global fill/moonlight in dark-studio so floodlights & spotlights create crisp pools of light
     this.hemiLight.color.setHex(isDark ? 0x60a5fa : 0xe0f2fe);
@@ -663,7 +738,98 @@ export class WWTPSceneController {
   public setConcreteMode(mode: ConcreteMode) {
     if (this.concreteMode === mode) return;
     this.concreteMode = mode;
-    this.mats.applyConcreteMode(mode, this.theme);
+    this.mats.applyConcreteMode(mode, this.arMode ? 'light-bim' : this.theme);
+  }
+
+  public setArMode(enabled: boolean, fov = 54, showGuide = true) {
+    this.arMode = enabled;
+    this.arFov = THREE.MathUtils.clamp(fov, 35, 75);
+    this.arShowGuide = showGuide;
+
+    if (!enabled) {
+      this.arLockModel = false;
+      this.arGyroEnabled = false;
+      this.arGyroHasBaseline = false;
+      this.arGyroTargetDeltaAzimuth = 0;
+      this.arGyroTargetDeltaPolar = 0;
+      this.arGyroAppliedAzimuth = 0;
+      this.arGyroAppliedPolar = 0;
+      if (this.controls) {
+        this.controls.enabled = true;
+      }
+      if (this.camera) {
+        this.camera.fov = 42;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (this.camera) {
+      this.camera.fov = this.arFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.applyThemeInternal();
+  }
+
+  public setArFov(fov: number) {
+    this.arFov = THREE.MathUtils.clamp(fov, 35, 75);
+    if (this.arMode && this.camera) {
+      this.camera.fov = this.arFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  public setArShowGuide(show: boolean) {
+    this.arShowGuide = show;
+    if (this.arMode) {
+      if (this.gridHelper) this.gridHelper.visible = show;
+      if (this.datumFrame) this.datumFrame.visible = show;
+    }
+  }
+
+  public setArLockModel(locked: boolean) {
+    this.arLockModel = locked;
+    if (this.controls) {
+      this.controls.enabled = !(this.arMode && locked);
+    }
+  }
+
+  public setArGyroEnabled(enabled: boolean) {
+    this.arGyroEnabled = enabled;
+    this.arGyroHasBaseline = false;
+    this.arGyroTargetDeltaAzimuth = 0;
+    this.arGyroTargetDeltaPolar = 0;
+    this.arGyroAppliedAzimuth = 0;
+    this.arGyroAppliedPolar = 0;
+  }
+
+  public recenterArGyro() {
+    this.arGyroHasBaseline = false;
+    this.arGyroTargetDeltaAzimuth = 0;
+    this.arGyroTargetDeltaPolar = 0;
+    this.arGyroAppliedAzimuth = 0;
+    this.arGyroAppliedPolar = 0;
+  }
+
+  public setArGyroOrientation(alphaDeg: number, betaDeg: number) {
+    if (!this.arMode || !this.arGyroEnabled || this.arLockModel) return;
+    if (!this.arGyroHasBaseline) {
+      this.arGyroBaseAlpha = alphaDeg;
+      this.arGyroBaseBeta = betaDeg;
+      this.arGyroHasBaseline = true;
+      this.arGyroTargetDeltaAzimuth = 0;
+      this.arGyroTargetDeltaPolar = 0;
+      this.arGyroAppliedAzimuth = 0;
+      this.arGyroAppliedPolar = 0;
+      return;
+    }
+
+    // Wrap shortest angular difference in [-180, 180]
+    let dAlpha = alphaDeg - this.arGyroBaseAlpha;
+    while (dAlpha > 180) dAlpha -= 360;
+    while (dAlpha < -180) dAlpha += 360;
+
+    const dBeta = THREE.MathUtils.clamp(betaDeg - this.arGyroBaseBeta, -45, 45);
+    this.arGyroTargetDeltaAzimuth = THREE.MathUtils.degToRad(dAlpha);
+    this.arGyroTargetDeltaPolar = THREE.MathUtils.degToRad(-dBeta * 0.65);
   }
 
   public setPerfMonitorEnabled(enabled: boolean) {
@@ -732,7 +898,28 @@ export class WWTPSceneController {
     }
   }
 
+  private applyPipeVisibilityInternal() {
+    this.piping?.setPipeVisibility(this.pipeVisibility);
+    const showInletPipe = this.pipingLayerEnabled && this.pipeVisibility.PIPE_INLET !== false;
+    const showOutletPipe = this.pipingLayerEnabled && this.pipeVisibility.PIPE_EFFLUENT !== false;
+    if (this.projectInlet) {
+      this.projectInlet.pipingGroup.visible = showInletPipe;
+      this.projectInlet.pipeSimGroup.visible = this.waterAndSimEnabled && showInletPipe;
+    }
+    if (this.projectOutlet) {
+      this.projectOutlet.pipingGroup.visible = showOutletPipe;
+      this.projectOutlet.pipeSimGroup.visible = this.waterAndSimEnabled && showOutletPipe;
+    }
+  }
+
+  public setPipeVisibility(visibility: PipeVisibilityMap) {
+    this.pipeVisibility = { ...visibility };
+    this.applyPipeVisibilityInternal();
+  }
+
   public setLayers(layers: LayerVisibility) {
+    this.pipingLayerEnabled = layers.piping;
+    this.waterAndSimEnabled = layers.waterAndSim;
     this.tanks.coverSlabGroup.visible = layers.coverSlab;
     this.equip.trenchGratingGroup.visible = layers.trenchGrating;
     this.projectInlet.coverGroup.visible = layers.coverSlab;
@@ -743,18 +930,15 @@ export class WWTPSceneController {
     this.projectOutlet.structureGroup.visible = layers.concrete;
     this.equip.controlHouseStructureGroup.visible = layers.controlHouse;
     this.piping.pipingGroup.visible = layers.piping;
-    this.projectInlet.pipingGroup.visible = layers.piping;
-    this.projectOutlet.pipingGroup.visible = layers.piping;
     this.equip.tankEquipGroup.visible = layers.equipment;
     this.equip.controlHouseEquipGroup.visible = layers.equipment;
     this.tanks.internalsGroup.visible = layers.equipment;
     this.tanks.waterGroup.visible = layers.waterAndSim;
     this.piping.simulationGroup.visible = layers.waterAndSim;
-    this.piping.pipeSimGroup.visible = layers.waterAndSim;
+    this.piping.pipeSimGroup.visible = layers.waterAndSim && layers.piping;
     this.projectInlet.chamberSimGroup.visible = layers.waterAndSim;
-    this.projectInlet.pipeSimGroup.visible = layers.waterAndSim;
     this.projectOutlet.chamberSimGroup.visible = layers.waterAndSim;
-    this.projectOutlet.pipeSimGroup.visible = layers.waterAndSim;
+    this.applyPipeVisibilityInternal();
     this.t02WaterEnabled = layers.waterAndSim;
     this.labelsEnabled = layers.labels;
     const wasAnnotationsEnabled = this.annotationsEnabled;
@@ -1401,6 +1585,17 @@ export class WWTPSceneController {
     return dataUrl;
   }
 
+  public renderForComposite(): HTMLCanvasElement {
+    const prevGhostPin = this.hoverGhostPin.visible;
+    const prevMeasureHover = this.measureHoverMarker.visible;
+    this.hoverGhostPin.visible = false;
+    this.measureHoverMarker.visible = false;
+    this.renderer.render(this.scene, this.camera);
+    this.hoverGhostPin.visible = prevGhostPin;
+    this.measureHoverMarker.visible = prevMeasureHover;
+    return this.renderer.domElement;
+  }
+
   public getCameraPose(): {
     position: [number, number, number];
     target: [number, number, number];
@@ -2009,8 +2204,49 @@ export class WWTPSceneController {
       }
     }
 
+    // 1.5. Optional mobile gyroscope relative orbit sync in AR View (zero GC)
+    if (
+      this.arMode &&
+      this.arGyroEnabled &&
+      this.arGyroHasBaseline &&
+      !this.arLockModel &&
+      !this.camAnimating
+    ) {
+      const nextAz = THREE.MathUtils.damp(
+        this.arGyroAppliedAzimuth,
+        this.arGyroTargetDeltaAzimuth,
+        7.5,
+        dt
+      );
+      const nextPol = THREE.MathUtils.damp(
+        this.arGyroAppliedPolar,
+        this.arGyroTargetDeltaPolar,
+        7.5,
+        dt
+      );
+      const dAz = nextAz - this.arGyroAppliedAzimuth;
+      const dPol = nextPol - this.arGyroAppliedPolar;
+      if (Math.abs(dAz) > 1e-5 || Math.abs(dPol) > 1e-5) {
+        this._arGyroOffset.copy(this.camera.position).sub(this.controls.target);
+        this._arGyroSpherical.setFromVector3(this._arGyroOffset);
+        this._arGyroSpherical.theta += dAz;
+        this._arGyroSpherical.phi = THREE.MathUtils.clamp(
+          this._arGyroSpherical.phi + dPol,
+          0.14,
+          Math.PI * 0.82
+        );
+        this._arGyroOffset.setFromSpherical(this._arGyroSpherical);
+        this.camera.position.copy(this.controls.target).add(this._arGyroOffset);
+        this.camera.lookAt(this.controls.target);
+        this.arGyroAppliedAzimuth = nextAz;
+        this.arGyroAppliedPolar = nextPol;
+      }
+    }
+
     this.controls.autoRotate =
       this.autoRotateEnabled &&
+      !this.arMode &&
+      !this.arLockModel &&
       !this.camAnimating &&
       !this.pinPlacementMode &&
       !this.measureMode;

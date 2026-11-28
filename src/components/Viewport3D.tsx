@@ -1,6 +1,21 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Mic } from 'lucide-react';
-import { ConcreteMode, ThemeMode, getEntityInfo, isTankSpec } from '../data/wwtpData';
+import { CameraOff, ImagePlus, Mic, RefreshCw, X } from 'lucide-react';
+import {
+  ConcreteMode,
+  DEFAULT_PIPE_VISIBILITY,
+  PROJECT_INFO,
+  PipeVisibilityMap,
+  ThemeMode,
+  getEntityInfo,
+  isPipeSpec,
+  isTankSpec,
+} from '../data/wwtpData';
+import {
+  ArCameraStatus,
+  ArFacingMode,
+  ArSettings,
+  DEFAULT_AR_SETTINGS,
+} from '../types/ar';
 import {
   ExplodeSegments,
   LayerVisibility,
@@ -55,6 +70,9 @@ function getSelectedEntityDimensionText(id: string): string | null {
     const wl = info.wlM.toFixed(2);
     return `${lM}×${wM}m · WL ${wl}m · ${info.volumeM3.toFixed(1)} m³`;
   }
+  if (isPipeSpec(info)) {
+    return `${info.diameter} · ${info.material}`;
+  }
   const firstSpec = info.specs.split(/[;·]/)[0]?.trim() ?? '';
   const compactSpec = firstSpec.length > 42 ? `${firstSpec.slice(0, 40)}…` : firstSpec;
   const hasPower = info.powerKw && info.powerKw !== '—' && !info.powerKw.startsWith('0');
@@ -66,6 +84,7 @@ interface Viewport3DProps {
   theme: ThemeMode;
   concreteMode: ConcreteMode;
   layers: LayerVisibility;
+  pipeVisibility?: PipeVisibilityMap;
   compactView?: boolean;
   explode: number;
   autoExplodeEnabled: boolean;
@@ -112,6 +131,17 @@ interface Viewport3DProps {
   onSelectPin: (id: string) => void;
   onMeasurePickPoint: (position: [number, number, number], zoneLabel: string) => void;
   onSelectMeasurement: (id: string) => void;
+  arMode?: boolean;
+  arSettings?: ArSettings;
+  arVideoRef?: React.RefObject<HTMLVideoElement | null>;
+  arCameraStatus?: ArCameraStatus;
+  arActiveFacingMode?: ArFacingMode;
+  arFrozenFrameUrl?: string | null;
+  arPhotoBackdropUrl?: string | null;
+  arErrorMessage?: string | null;
+  onArRetryCamera?: () => void;
+  onArUploadPhoto?: (file: File) => void;
+  onExitAr?: () => void;
 }
 
 export interface Viewport3DHandle {
@@ -126,6 +156,7 @@ export interface Viewport3DHandle {
     immediate?: boolean
   ) => void;
   exportGlb: () => Promise<Uint8Array | null>;
+  recenterArGyro: () => void;
 }
 
 export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
@@ -134,6 +165,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       theme,
       concreteMode,
       layers,
+      pipeVisibility = DEFAULT_PIPE_VISIBILITY,
       compactView = true,
       explode,
       autoExplodeEnabled,
@@ -180,10 +212,23 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       onSelectPin,
       onMeasurePickPoint,
       onSelectMeasurement,
+      arMode = false,
+      arSettings = DEFAULT_AR_SETTINGS,
+      arVideoRef,
+      arCameraStatus = 'idle',
+      arActiveFacingMode = 'environment',
+      arFrozenFrameUrl = null,
+      arPhotoBackdropUrl = null,
+      arErrorMessage = null,
+      onArRetryCamera,
+      onArUploadPhoto,
+      onExitAr,
     },
     ref
   ) => {
     const mountRef = useRef<HTMLDivElement | null>(null);
+    const arBackdropImgRef = useRef<HTMLImageElement | null>(null);
+    const arFallbackFileRef = useRef<HTMLInputElement | null>(null);
     const labelElemsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
     const pinElemsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
     const measureElemsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -204,12 +249,138 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
     const t02PulseDotRef = useRef<HTMLSpanElement | null>(null);
     const controllerRef = useRef<WWTPSceneController | null>(null);
 
+    const arModeRef = useRef(arMode);
+    arModeRef.current = arMode;
+    const arSettingsRef = useRef(arSettings);
+    arSettingsRef.current = arSettings;
+    const arActiveFacingRef = useRef(arActiveFacingMode);
+    arActiveFacingRef.current = arActiveFacingMode;
+    const arPhotoBackdropRef = useRef(arPhotoBackdropUrl);
+    arPhotoBackdropRef.current = arPhotoBackdropUrl;
+    const arFrozenFrameRef = useRef(arFrozenFrameUrl);
+    arFrozenFrameRef.current = arFrozenFrameUrl;
+    const concreteModeRef = useRef(concreteMode);
+    concreteModeRef.current = concreteMode;
+
     useImperativeHandle(ref, () => ({
-      captureSnapshot: () => controllerRef.current?.captureSnapshotDataUrl() ?? null,
+      captureSnapshot: () => {
+        const ctrl = controllerRef.current;
+        if (!ctrl) return null;
+        if (!arModeRef.current) {
+          return ctrl.captureSnapshotDataUrl();
+        }
+
+        const glCanvas = ctrl.renderForComposite();
+        const w = glCanvas.width || 1280;
+        const h = glCanvas.height || 720;
+        const out = document.createElement('canvas');
+        out.width = w;
+        out.height = h;
+        const ctx = out.getContext('2d');
+        if (!ctx) return ctrl.captureSnapshotDataUrl();
+
+        ctx.fillStyle = '#0b1220';
+        ctx.fillRect(0, 0, w, h);
+
+        const drawCover = (
+          source: CanvasImageSource,
+          srcW: number,
+          srcH: number,
+          mirrorX: boolean
+        ) => {
+          if (srcW <= 0 || srcH <= 0) return;
+          const srcAspect = srcW / srcH;
+          const dstAspect = w / h;
+          let sx = 0;
+          let sy = 0;
+          let sw = srcW;
+          let sh = srcH;
+          if (srcAspect > dstAspect) {
+            sw = srcH * dstAspect;
+            sx = (srcW - sw) / 2;
+          } else {
+            sh = srcW / dstAspect;
+            sy = (srcH - sh) / 2;
+          }
+          ctx.save();
+          if (mirrorX) {
+            ctx.translate(w, 0);
+            ctx.scale(-1, 1);
+          }
+          ctx.drawImage(source, sx, sy, sw, sh, 0, 0, w, h);
+          ctx.restore();
+        };
+
+        const backdropImg = arBackdropImgRef.current;
+        const videoEl = arVideoRef?.current ?? null;
+        if (
+          (arPhotoBackdropRef.current || arFrozenFrameRef.current) &&
+          backdropImg &&
+          backdropImg.complete &&
+          backdropImg.naturalWidth > 0
+        ) {
+          drawCover(backdropImg, backdropImg.naturalWidth, backdropImg.naturalHeight, false);
+        } else if (videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+          drawCover(
+            videoEl,
+            videoEl.videoWidth,
+            videoEl.videoHeight,
+            arActiveFacingRef.current === 'user'
+          );
+        }
+
+        // Composite transparent WebGL 3D model with user-calibrated AR opacity
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.2, Math.min(1, arSettingsRef.current.modelOpacity));
+        ctx.drawImage(glCanvas, 0, 0, w, h);
+        ctx.restore();
+
+        // Crisp engineering verification stamp at bottom-left
+        const scale = Math.max(1, Math.min(2, w / 1280));
+        const padX = Math.round(18 * scale);
+        const padY = Math.round(16 * scale);
+        const boxW = Math.round(455 * scale);
+        const boxH = Math.round(54 * scale);
+        const boxY = h - boxH - padY;
+
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
+        ctx.fillRect(padX, boxY, boxW, boxH);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = Math.max(1, scale);
+        ctx.strokeRect(padX, boxY, boxW, boxH);
+
+        const now = new Date();
+        const pad2 = (n: number) => String(n).padStart(2, '0');
+        const ts = `${pad2(now.getDate())}/${pad2(now.getMonth() + 1)}/${now.getFullYear()} ${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+        const modeLabel =
+          concreteModeRef.current === 'solid'
+            ? 'Bê tông đặc'
+            : concreteModeRef.current === 'cutaway'
+              ? 'Mặt cắt'
+              : 'X-Ray';
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = `700 ${Math.round(12 * scale)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.fillText(
+          `AR ĐỐI CHIẾU HIỆN TRƯỜNG · HTXLNT 52,8 m³/ngày (${PROJECT_INFO.drawingCode})`,
+          padX + Math.round(12 * scale),
+          boxY + Math.round(21 * scale)
+        );
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = `500 ${Math.round(11 * scale)}px "JetBrains Mono", monospace`;
+        ctx.fillText(
+          `${ts}  |  FOV ${arSettingsRef.current.fov}°  |  ${Math.round(arSettingsRef.current.modelOpacity * 100)}%  |  ${modeLabel}`,
+          padX + Math.round(12 * scale),
+          boxY + Math.round(41 * scale)
+        );
+
+        return out.toDataURL('image/png');
+      },
       getCameraPose: () => controllerRef.current?.getCameraPose() ?? null,
       setCameraPose: (position, target, immediate = false) =>
         controllerRef.current?.setCameraPose(position, target, immediate),
       exportGlb: async () => (controllerRef.current ? controllerRef.current.exportGlbBytes() : null),
+      recenterArGyro: () => controllerRef.current?.recenterArGyro(),
     }));
 
   const onSelectRef = useRef(onSelectEntity);
@@ -405,7 +576,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
       onT02TelemetryProject: (t: ProjectedT02Telemetry) => {
         const box = t02OverlayRef.current;
         if (!box) return;
-        const shouldShow = t.visible && !rightPanelOpenRef.current;
+        const shouldShow = t.visible && !rightPanelOpenRef.current && !arModeRef.current;
         if (!shouldShow) {
           box.style.opacity = '0';
           box.style.pointerEvents = 'none';
@@ -478,6 +649,10 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
   useEffect(() => {
     controllerRef.current?.setLayers(layers);
   }, [layers]);
+
+  useEffect(() => {
+    controllerRef.current?.setPipeVisibility(pipeVisibility);
+  }, [pipeVisibility]);
 
   useEffect(() => {
     controllerRef.current?.setExplode(explode);
@@ -590,15 +765,179 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
     }
   }, [focusClashTrigger]);
 
+  // Sync AR View mode, lens FOV, alignment grid, model lock & gyroscope orientation
+  useEffect(() => {
+    controllerRef.current?.setArMode(arMode, arSettingsRef.current.fov, arSettingsRef.current.showGuide);
+    if (arMode) {
+      controllerRef.current?.setArLockModel(arSettingsRef.current.lockModel);
+      controllerRef.current?.setArGyroEnabled(arSettingsRef.current.gyroEnabled);
+    }
+  }, [arMode]);
+
+  useEffect(() => {
+    controllerRef.current?.setArFov(arSettings.fov);
+  }, [arSettings.fov]);
+
+  useEffect(() => {
+    controllerRef.current?.setArShowGuide(arSettings.showGuide);
+  }, [arSettings.showGuide]);
+
+  useEffect(() => {
+    controllerRef.current?.setArLockModel(arSettings.lockModel);
+  }, [arSettings.lockModel]);
+
+  useEffect(() => {
+    controllerRef.current?.setArGyroEnabled(arMode && arSettings.gyroEnabled);
+    if (!arMode || !arSettings.gyroEnabled) return;
+
+    const handleOrientation = (ev: DeviceOrientationEvent) => {
+      if (typeof ev.alpha === 'number' && typeof ev.beta === 'number') {
+        controllerRef.current?.setArGyroOrientation(ev.alpha, ev.beta);
+      }
+    };
+    window.addEventListener('deviceorientation', handleOrientation);
+    return () => {
+      window.removeEventListener('deviceorientation', handleOrientation);
+    };
+  }, [arMode, arSettings.gyroEnabled]);
+
   const isDark = theme === 'dark-studio';
+  const effectiveDarkLabels = isDark || arMode;
+  const activeBackdropImageUrl = arPhotoBackdropUrl || arFrozenFrameUrl;
 
   return (
     <div
       className="relative w-full h-full overflow-hidden select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Dedicated isolated WebGL canvas container */}
-      <div ref={mountRef} className="w-full h-full" />
+      {/* Live Camera Video & Site Photo Backdrop Layer (AR View) */}
+      {arMode && (
+        <div className="absolute inset-0 z-0 bg-slate-950 overflow-hidden">
+          <video
+            ref={arVideoRef}
+            playsInline
+            muted
+            autoPlay
+            className={`absolute inset-0 w-full h-full object-cover ${
+              arActiveFacingMode === 'user' ? '-scale-x-100' : ''
+            } ${activeBackdropImageUrl ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
+          />
+          {activeBackdropImageUrl && (
+            <img
+              ref={arBackdropImgRef}
+              src={activeBackdropImageUrl}
+              alt="Khung hình thực tế AR"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+          )}
+        </div>
+      )}
+
+      {/* Dedicated isolated WebGL canvas container (compositor-only opacity in AR View) */}
+      <div
+        ref={mountRef}
+        style={{ opacity: arMode ? arSettings.modelOpacity : 1 }}
+        className="relative z-[1] w-full h-full"
+      />
+
+      {/* Subtle AR Field Alignment Crosshair & Framing Corner Brackets */}
+      {arMode && arSettings.showGuide && (
+        <div className="pointer-events-none absolute inset-0 z-[2] overflow-hidden">
+          <svg
+            className="w-full h-full"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <g stroke="rgba(56, 189, 248, 0.55)" strokeWidth="0.22" fill="none">
+              <path d="M 8 15 L 8 10 L 13 10" />
+              <path d="M 87 10 L 92 10 L 92 15" />
+              <path d="M 8 85 L 8 90 L 13 90" />
+              <path d="M 87 90 L 92 90 L 92 85" />
+            </g>
+          </svg>
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10">
+            <span className="absolute left-1/2 top-0 -translate-x-1/2 w-px h-3 bg-sky-300/65" />
+            <span className="absolute left-1/2 bottom-0 -translate-x-1/2 w-px h-3 bg-sky-300/65" />
+            <span className="absolute top-1/2 left-0 -translate-y-1/2 h-px w-3 bg-sky-300/65" />
+            <span className="absolute top-1/2 right-0 -translate-y-1/2 h-px w-3 bg-sky-300/65" />
+            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full border border-sky-300/80" />
+          </div>
+        </div>
+      )}
+
+      {/* AR Camera Requesting / Fallback Permission Overlay */}
+      {arMode && (arCameraStatus === 'requesting' || arCameraStatus === 'error') && (
+        <div className="absolute inset-0 z-25 flex items-center justify-center p-4 pointer-events-none">
+          <input
+            ref={arFallbackFileRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onArUploadPhoto?.(file);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+          <div className="pointer-events-auto max-w-md w-full rounded-xl border border-slate-700 bg-slate-950/92 text-slate-100 p-5 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-slate-900 border border-slate-700 shrink-0">
+                <CameraOff className="w-5 h-5 text-amber-400" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm font-bold text-white">
+                  {arCameraStatus === 'requesting'
+                    ? 'Đang kết nối camera thiết bị...'
+                    : 'Không thể bật camera trực tiếp'}
+                </h3>
+                <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">
+                  {arCameraStatus === 'requesting'
+                    ? 'Vui lòng bấm Cho phép quyền truy cập Camera trên trình duyệt để chồng lớp mô hình 3D lên không gian thực tế.'
+                    : arErrorMessage ||
+                      'Không truy cập được camera thiết bị. Bạn có thể thử lại hoặc tải ảnh chụp mặt bằng hiện trường để đối chiếu.'}
+                </p>
+              </div>
+            </div>
+
+            {arCameraStatus === 'error' && (
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                {onArRetryCamera && (
+                  <button
+                    type="button"
+                    onClick={onArRetryCamera}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Thử lại camera</span>
+                  </button>
+                )}
+                {onArUploadPhoto && (
+                  <button
+                    type="button"
+                    onClick={() => arFallbackFileRef.current?.click()}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-amber-500/70 bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>Tải ảnh hiện trường</span>
+                  </button>
+                )}
+                {onExitAr && (
+                  <button
+                    type="button"
+                    onClick={onExitAr}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Thoát AR</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Placement / Measure Mode Active Hint Banner */}
       {pinPlacementMode && (
@@ -674,7 +1013,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
           const isTank = lbl.id.startsWith('T0');
           const compactCode = COMPACT_CODE_BY_ID[lbl.id] ?? lbl.code;
           const selectedDims = isSelected ? getSelectedEntityDimensionText(lbl.id) : null;
-          const softTextShadow = isDark
+          const softTextShadow = effectiveDarkLabels
             ? '[text-shadow:0_1px_3px_rgba(2,6,23,0.96),0_0_6px_rgba(2,6,23,0.88)]'
             : '[text-shadow:0_1px_2px_rgba(255,255,255,0.98),0_0_6px_rgba(255,255,255,0.92),0_1px_3px_rgba(15,23,42,0.22)]';
 
@@ -700,14 +1039,14 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                 compactView
                   ? `p-0 bg-transparent border-0 shadow-none ${softTextShadow} ${
                       isSelected
-                        ? isDark
+                        ? effectiveDarkLabels
                           ? 'text-sky-300 z-25'
                           : 'text-sky-700 z-25'
                         : isHovered
-                          ? isDark
+                          ? effectiveDarkLabels
                             ? 'text-amber-300 z-20'
                             : 'text-amber-700 z-20'
-                          : isDark
+                          : effectiveDarkLabels
                             ? isTank
                               ? 'text-slate-100/95 hover:text-sky-300'
                               : 'text-sky-300/95 hover:text-sky-200'
@@ -720,7 +1059,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                         ? 'bg-sky-600 border-sky-400 text-white z-25'
                         : isHovered
                           ? 'bg-amber-500 border-amber-300 text-slate-950 z-20'
-                          : isDark
+                          : effectiveDarkLabels
                             ? isTank
                               ? 'bg-slate-900/82 border-slate-600/80 text-slate-100 hover:border-sky-400'
                               : 'bg-sky-950/82 border-sky-700/80 text-sky-200 hover:border-sky-400'
@@ -745,7 +1084,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                 selectedDims && (
                   <span
                     className={`font-mono text-[9.5px] font-semibold tabular-nums leading-none ${
-                      isDark ? 'text-amber-200' : 'text-slate-800'
+                      effectiveDarkLabels ? 'text-amber-200' : 'text-slate-800'
                     }`}
                   >
                     · {selectedDims}
@@ -758,7 +1097,7 @@ export const Viewport3D = forwardRef<Viewport3DHandle, Viewport3DProps>(
                       ? 'text-sky-100'
                       : isHovered
                         ? 'text-slate-900'
-                        : isDark
+                        : effectiveDarkLabels
                           ? 'text-slate-300'
                           : 'text-slate-600'
                   }`}

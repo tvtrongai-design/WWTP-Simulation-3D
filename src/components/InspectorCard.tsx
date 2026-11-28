@@ -3,6 +3,7 @@ import { Crosshair, Layers, Maximize2, Minimize2, X } from 'lucide-react';
 import {
   ThemeMode,
   getEntityInfo,
+  isPipeSpec,
   isTankSpec,
 } from '../data/wwtpData';
 import { ExplodeSegments } from '../three/WWTPScene';
@@ -44,6 +45,7 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
 
   const isDark = theme === 'dark-studio';
   const isTank = isTankSpec(info);
+  const isPipe = isPipeSpec(info);
 
   return (
     <aside
@@ -61,9 +63,18 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs font-mono text-sky-600 dark:text-sky-400">
+            {isPipe && (
+              <span
+                className="w-2.5 h-2.5 rounded-[2px] shrink-0 border border-black/20 dark:border-white/25"
+                style={{ backgroundColor: info.color }}
+                aria-hidden="true"
+              />
+            )}
             <span className="font-semibold">{info.code}</span>
             <span aria-hidden="true">·</span>
-            <span>{isTank ? `Công đoạn ${info.stageOrder}/9` : info.location}</span>
+            <span className="truncate">
+              {isTank ? `Công đoạn ${info.stageOrder}/9` : isPipe ? info.categoryLabel : info.location}
+            </span>
           </div>
           <h3 className="mt-0.5 text-sm font-semibold leading-snug">{info.name}</h3>
         </div>
@@ -249,6 +260,38 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 leading-relaxed">
               {info.hydraulicsNote}
             </div>
+          </>
+        ) : isPipe ? (
+          <>
+            <div
+              className={`grid grid-cols-1 gap-px rounded overflow-hidden border ${
+                isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-200 border-slate-200'
+              }`}
+            >
+              <div className={`p-2.5 ${isDark ? 'bg-slate-900' : 'bg-slate-50'}`}>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Đường kính / Vật liệu</div>
+                <div className="mt-0.5 font-mono font-semibold text-sky-600 dark:text-sky-400">
+                  {info.diameter}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  {info.material}
+                </div>
+              </div>
+              <div className={`p-2.5 ${isDark ? 'bg-slate-900' : 'bg-slate-50'}`}>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Hướng tuyến kết nối</div>
+                <div className="mt-0.5 font-medium leading-snug">{info.routeFromTo}</div>
+              </div>
+              <div className={`p-2.5 ${isDark ? 'bg-slate-900' : 'bg-slate-50'}`}>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Cao độ / Khu vực đi ống</div>
+                <div className="mt-0.5 font-mono leading-snug">{info.elevationZone}</div>
+              </div>
+              <div className={`p-2.5 ${isDark ? 'bg-slate-900' : 'bg-slate-50'}`}>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Chế độ dòng chảy</div>
+                <div className="mt-0.5 leading-snug">{info.flowSpec}</div>
+              </div>
+            </div>
+
+            <p className="leading-relaxed text-slate-600 dark:text-slate-300">{info.summary}</p>
           </>
         ) : (
           <>

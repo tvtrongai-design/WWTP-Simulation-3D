@@ -585,9 +585,32 @@ export function runPipeConcreteClashDetection(
                 : 0;
 
         const isFoundationSlab = solid.category === 'slab' && solid.center.y < -3.5;
+        const isTankCoverSlab =
+          solid.category === 'slab' &&
+          solid.label.includes('Sàn nắp BTCT');
         const isHouseFloor =
           solid.category === 'slab' &&
           solid.label.includes('Sàn bê tông Nhà điều hành');
+
+        // Electrical conduits intentionally embedded inside the 250mm concrete tank cover slab
+        // (mid-depth Y = -0.125, routing around manholes to drop vertically to submerged equipment)
+        if (isTankCoverSlab && pipe.systemId === 'electrical') {
+          rawSleeves.push({
+            pipeLabel: `${pipe.label} (D${pipe.diameterMm})`,
+            pipeSystemId: pipe.systemId,
+            pipeColor: pipe.color,
+            pipeDiameterMm: pipe.diameterMm,
+            targetLabel: 'Sàn nắp BTCT cụm bể ngầm (đi âm sàn cốt -0,125m)',
+            wallThicknessMm: wallThickMm,
+            zoneLabel: detectZoneLabelFromCoords(pos),
+            position: pos,
+            boxMin: bMin,
+            boxMax: bMax,
+            statusNote:
+              'Ống luồn cáp điện uPVC đi âm giữa bản sàn nắp BTCT (dày 250 mm, né nắp thăm, hộp nối IP68 + ống chờ Inox xuyên đáy nắp) — Hợp lệ (Đạt).',
+          });
+          continue;
+        }
 
         // Pipes routed inside the designated recessed grated indoor floor channel are valid
         if (isHouseFloor && isInsideIndoorFloorChannel(midX, midY, midZ)) {

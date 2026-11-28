@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Ruler,
   Save,
+  ScanEye,
   ShieldAlert,
   SlidersHorizontal,
   Sun,
@@ -27,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnnotationCategoryFilter, AnnotationPanel } from './components/AnnotationPanel';
+import { ArControlBar } from './components/ArControlBar';
 import { BottomControlDock } from './components/BottomControlDock';
 import { ClashPanel } from './components/ClashPanel';
 import { InspectorCard } from './components/InspectorCard';
@@ -35,6 +37,8 @@ import { PerformanceMonitor } from './components/PerformanceMonitor';
 import { PidAndReportDrawer } from './components/PidAndReportDrawer';
 import { PipeLegendCard } from './components/PipeLegendCard';
 import { Viewport3D, Viewport3DHandle } from './components/Viewport3D';
+import { useArCamera } from './hooks/useArCamera';
+import { ArSettings, DEFAULT_AR_SETTINGS } from './types/ar';
 import {
   AMBIENT_MUSIC_MODES,
   AmbientMusicEngine,
@@ -43,9 +47,14 @@ import {
 import {
   CAMERA_PRESETS,
   ConcreteMode,
+  DEFAULT_PIPE_VISIBILITY,
+  PIPE_ITEMS,
   PROJECT_INFO,
+  PipeCategoryId,
+  PipeVisibilityMap,
   TANKS,
   ThemeMode,
+  createAllPipeVisibility,
 } from './data/wwtpData';
 import { ExplodeSegments, LayerVisibility, PerformanceStats } from './three/WWTPScene';
 import {
@@ -120,6 +129,7 @@ export default function App() {
   const [layers, setLayers] = useState<LayerVisibility>(
     () => initialBackup?.display.layers ?? DEFAULT_LAYERS
   );
+  const [pipeVisibility, setPipeVisibility] = useState<PipeVisibilityMap>(DEFAULT_PIPE_VISIBILITY);
   const [compactView, setCompactView] = useState<boolean>(
     () => initialBackup?.display.compactView ?? true
   );
@@ -187,6 +197,10 @@ export default function App() {
   const [perfMonitorOpen, setPerfMonitorOpen] = useState(false);
   const [perfStats, setPerfStats] = useState<PerformanceStats | null>(null);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const [arMode, setArMode] = useState(false);
+  const [arSettings, setArSettings] = useState<ArSettings>(DEFAULT_AR_SETTINGS);
+  const [arGyroNote, setArGyroNote] = useState<string | null>(null);
+  const arCamera = useArCamera(arMode, arSettings.facingMode);
   const [hudOffsets, setHudOffsets] = useState({ leftTop: 72, rightTop: 72, centerTop: 72 });
   const viewportRef = useRef<Viewport3DHandle | null>(null);
   const leftHeaderRef = useRef<HTMLDivElement | null>(null);
@@ -667,7 +681,67 @@ export default function App() {
     setExplodeSegments((prev) => ({ ...prev, [seg]: !prev[seg] }));
   }, []);
 
-  // Global keyboard shortcuts (H = dock, L = labels, N = pin, M = measure, Esc = cancel/close)
+  const handleToggleArMode = useCallback(() => {
+    setArMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setViewMenuOpen(false);
+        setBackupMenuOpen(false);
+        setExportMenuOpen(false);
+        setAutoRotate(false);
+        setArGyroNote(null);
+      } else {
+        setArGyroNote(null);
+        setArSettings((s) => ({ ...s, lockModel: false, gyroEnabled: false, frozen: false }));
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleArGyro = useCallback(async () => {
+    if (arSettings.gyroEnabled) {
+      setArGyroNote(null);
+      setArSettings((s) => ({ ...s, gyroEnabled: false }));
+      return;
+    }
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
+      setArGyroNote('Thiết bị này không hỗ trợ cảm biến con quay hồi chuyển (DeviceOrientation).');
+      return;
+    }
+    const DoeCtor = window.DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    if (typeof DoeCtor.requestPermission === 'function') {
+      try {
+        const perm = await DoeCtor.requestPermission();
+        if (perm !== 'granted') {
+          setArGyroNote('Trình duyệt từ chối quyền cảm biến chuyển động. Bạn vẫn có thể xoay thủ công.');
+          return;
+        }
+      } catch {
+        setArGyroNote('Không thể yêu cầu quyền cảm biến chuyển động trên thiết bị này.');
+        return;
+      }
+    }
+    setArGyroNote(null);
+    setArSettings((s) => ({ ...s, gyroEnabled: true, lockModel: false }));
+  }, [arSettings.gyroEnabled]);
+
+  const handleToggleArFreeze = useCallback(() => {
+    const nextFrozen = arCamera.toggleFreezeFrame();
+    setArSettings((s) => ({ ...s, frozen: nextFrozen }));
+  }, [arCamera]);
+
+  const handleSwitchArFacing = useCallback(() => {
+    arCamera.clearFrozenFrame();
+    setArSettings((s) => ({
+      ...s,
+      frozen: false,
+      facingMode: s.facingMode === 'environment' ? 'user' : 'environment',
+    }));
+  }, [arCamera]);
+
+  // Global keyboard shortcuts (H = dock, L = labels, N = pin, M = measure, A = AR View, Esc = cancel/close)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -699,6 +773,8 @@ export default function App() {
         handleStartVoicePinPlacement();
       } else if (e.key === 'm' || e.key === 'M') {
         handleToggleMeasureMode();
+      } else if (e.key === 'a' || e.key === 'A') {
+        handleToggleArMode();
       } else if (e.key === 'r' || e.key === 'R') {
         setAutoRotate((prev) => !prev);
       } else if (e.key === 'e' || e.key === 'E') {
@@ -722,7 +798,13 @@ export default function App() {
         else if (clashPanelOpen) {
           setClashPanelOpen(false);
           setSelectedClashId(null);
-        } else setSelectedId(null);
+        } else if (selectedId) {
+          setSelectedId(null);
+        } else if (arMode) {
+          setArMode(false);
+          setArGyroNote(null);
+          setArSettings((s) => ({ ...s, lockModel: false, gyroEnabled: false, frozen: false }));
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -740,9 +822,12 @@ export default function App() {
     selectedPinId,
     annotationPanelOpen,
     clashPanelOpen,
+    selectedId,
+    arMode,
     handleTogglePinPlacement,
     handleStartVoicePinPlacement,
     handleToggleMeasureMode,
+    handleToggleArMode,
     handleToggleAerationBoost,
     handleToggleAutoExplode,
   ]);
@@ -758,6 +843,106 @@ export default function App() {
 
   const handleToggleLayer = useCallback((key: keyof LayerVisibility) => {
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const handleTogglePipeCategory = useCallback(
+    (categoryId: PipeCategoryId) => {
+      const catIds = PIPE_ITEMS.filter((p) => p.categoryId === categoryId).map((p) => p.id);
+      if (!layers.piping) {
+        setLayers((l) => ({ ...l, piping: true }));
+        setPipeVisibility((prev) => {
+          const next = { ...prev };
+          catIds.forEach((id) => {
+            next[id] = true;
+          });
+          return next;
+        });
+        return;
+      }
+      setPipeVisibility((prev) => {
+        const anyOn = catIds.some((id) => prev[id] !== false);
+        const nextVal = !anyOn;
+        const next = { ...prev };
+        catIds.forEach((id) => {
+          next[id] = nextVal;
+        });
+        return next;
+      });
+    },
+    [layers.piping]
+  );
+
+  const handleSoloPipeCategory = useCallback(
+    (categoryId: PipeCategoryId) => {
+      const catSet = new Set(
+        PIPE_ITEMS.filter((p) => p.categoryId === categoryId).map((p) => p.id)
+      );
+      const wasPipingOn = layers.piping;
+      if (!wasPipingOn) {
+        setLayers((l) => ({ ...l, piping: true }));
+      }
+      setPipeVisibility((prev) => {
+        const alreadySolo =
+          wasPipingOn &&
+          PIPE_ITEMS.every((p) =>
+            catSet.has(p.id) ? prev[p.id] !== false : prev[p.id] === false
+          );
+        if (alreadySolo) {
+          return createAllPipeVisibility(true);
+        }
+        const next = createAllPipeVisibility(false);
+        catSet.forEach((id) => {
+          next[id] = true;
+        });
+        return next;
+      });
+    },
+    [layers.piping]
+  );
+
+  const handleTogglePipeItem = useCallback(
+    (pipeId: string) => {
+      if (!layers.piping) {
+        setLayers((l) => ({ ...l, piping: true }));
+        setPipeVisibility((prev) => ({ ...prev, [pipeId]: true }));
+        return;
+      }
+      setPipeVisibility((prev) => ({
+        ...prev,
+        [pipeId]: prev[pipeId] === false,
+      }));
+    },
+    [layers.piping]
+  );
+
+  const handleSoloPipeItem = useCallback(
+    (pipeId: string) => {
+      const wasPipingOn = layers.piping;
+      if (!wasPipingOn) {
+        setLayers((l) => ({ ...l, piping: true }));
+      }
+      setPipeVisibility((prev) => {
+        const alreadySolo =
+          wasPipingOn &&
+          PIPE_ITEMS.every((p) =>
+            p.id === pipeId ? prev[p.id] !== false : prev[p.id] === false
+          );
+        if (alreadySolo) {
+          return createAllPipeVisibility(true);
+        }
+        const next = createAllPipeVisibility(false);
+        next[pipeId] = true;
+        return next;
+      });
+    },
+    [layers.piping]
+  );
+
+  const handleSetAllPipes = useCallback((visible: boolean) => {
+    if (visible) {
+      setLayers((l) => (l.piping ? l : { ...l, piping: true }));
+    }
+    setPipeVisibility(createAllPipeVisibility(visible));
   }, []);
 
   const handleSelectEntity = useCallback((id: string | null) => {
@@ -784,6 +969,15 @@ export default function App() {
     setAutoExplodeCollapsed(false);
     setFocusTrigger((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }));
   }, []);
+
+  const handleFocusPipeItem = useCallback(
+    (pipeId: string) => {
+      setLayers((l) => (l.piping ? l : { ...l, piping: true }));
+      setPipeVisibility((prev) => (prev[pipeId] !== false ? prev : { ...prev, [pipeId]: true }));
+      handleFocusEntity(pipeId);
+    },
+    [handleFocusEntity]
+  );
 
   const handlePlacePinAt = useCallback(
     (position: [number, number, number], zoneLabel: string) => {
@@ -1127,7 +1321,7 @@ export default function App() {
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = `chup-man-hinh-${PROJECT_INFO.drawingCode}-${stamp}.png`;
+    link.download = `${arMode ? 'ar-doichieu' : 'chup-man-hinh'}-${PROJECT_INFO.drawingCode}-${stamp}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1139,7 +1333,7 @@ export default function App() {
     snapshotTimerRef.current = window.setTimeout(() => {
       setSnapshotSaved(false);
     }, 1800);
-  }, []);
+  }, [arMode]);
 
   const ensureMusicEngine = useCallback(() => {
     if (!musicEngineRef.current) {
@@ -1203,6 +1397,7 @@ export default function App() {
   const handleResetAll = useCallback(() => {
     setConcreteMode('xray');
     setLayers(DEFAULT_LAYERS);
+    setPipeVisibility(DEFAULT_PIPE_VISIBILITY);
     setExplode(0);
     setAutoExplodeEnabled(true);
     setExplodeSegments({ tank: true, equipment: true, piping: true });
@@ -1258,6 +1453,7 @@ export default function App() {
         theme={theme}
         concreteMode={concreteMode}
         layers={layers}
+        pipeVisibility={pipeVisibility}
         compactView={compactView}
         explode={explode}
         autoExplodeEnabled={autoExplodeEnabled}
@@ -1304,6 +1500,26 @@ export default function App() {
         onSelectPin={handleSelectPinById}
         onMeasurePickPoint={handleMeasurePickPoint}
         onSelectMeasurement={handleSelectMeasurementById}
+        arMode={arMode}
+        arSettings={arSettings}
+        arVideoRef={arCamera.videoRef}
+        arCameraStatus={arCamera.status}
+        arActiveFacingMode={arCamera.activeFacingMode}
+        arFrozenFrameUrl={arCamera.frozenFrameUrl}
+        arPhotoBackdropUrl={arCamera.photoBackdropUrl}
+        arErrorMessage={arCamera.errorMessage}
+        onArRetryCamera={() => {
+          void arCamera.startCamera(arSettings.facingMode);
+        }}
+        onArUploadPhoto={(file) => {
+          arCamera.setPhotoBackdropFromFile(file);
+          setArSettings((s) => ({ ...s, frozen: false }));
+        }}
+        onExitAr={() => {
+          setArMode(false);
+          setArGyroNote(null);
+          setArSettings((s) => ({ ...s, lockModel: false, gyroEnabled: false, frozen: false }));
+        }}
       />
 
       {/* Single-Row Balanced Engineering Top Header (Zero HUD Overlap) */}
@@ -1641,6 +1857,26 @@ export default function App() {
 
           <button
             type="button"
+            onClick={handleToggleArMode}
+            title="Chế độ AR View: bật camera thiết bị để chồng lớp mô hình 3D lên không gian thực tế tại hiện trường (Phím A)"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              arMode
+                ? 'bg-emerald-600 border-emerald-400 text-white hover:bg-emerald-700'
+                : isDark
+                  ? 'bg-[#0f172a]/94 border-slate-700 text-slate-100 hover:border-emerald-400'
+                  : 'bg-white/94 border-slate-300 text-slate-800 hover:border-emerald-600'
+            }`}
+          >
+            <ScanEye
+              className={`w-3.5 h-3.5 ${
+                arMode ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'
+              }`}
+            />
+            <span>{arMode ? 'Đang AR' : 'AR View'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleToggleClashPanel}
             title={
               clashSummary
@@ -1946,14 +2182,24 @@ export default function App() {
         </div>
       </header>
 
-      {/* Collapsible Floating Pipe Color Legend on Left Viewport Edge */}
-      <PipeLegendCard
-        theme={theme}
-        open={pipeLegendOpen}
-        pipingVisible={layers.piping}
-        onToggle={() => setPipeLegendOpen((v) => !v)}
-        onTogglePiping={() => handleToggleLayer('piping')}
-      />
+      {/* Collapsible Floating Pipe Filter & Legend on Left Viewport Edge (Hidden in AR View to keep camera clear) */}
+      {!arMode && (
+        <PipeLegendCard
+          theme={theme}
+          open={pipeLegendOpen}
+          pipingVisible={layers.piping}
+          pipeVisibility={pipeVisibility}
+          selectedEntityId={selectedId}
+          onToggle={() => setPipeLegendOpen((v) => !v)}
+          onTogglePiping={() => handleToggleLayer('piping')}
+          onTogglePipeCategory={handleTogglePipeCategory}
+          onSoloPipeCategory={handleSoloPipeCategory}
+          onTogglePipeItem={handleTogglePipeItem}
+          onSoloPipeItem={handleSoloPipeItem}
+          onSetAllPipes={handleSetAllPipes}
+          onFocusPipeItem={handleFocusPipeItem}
+        />
+      )}
 
       {/* Contextual Selection Inspector Card (Only visible when a tank/equipment item is selected) */}
       <InspectorCard
@@ -2046,67 +2292,114 @@ export default function App() {
         }}
       />
 
-      {/* Unified Collapsible Bottom Control Dock (Zero Center Occlusion) */}
-      <BottomControlDock
-        theme={theme}
-        collapsed={dockCollapsed}
-        onToggleCollapse={() => setDockCollapsed((v) => !v)}
-        activePresetId={activePresetId}
-        onSelectPreset={handleSelectPreset}
-        concreteMode={concreteMode}
-        onChangeConcreteMode={setConcreteMode}
-        layers={layers}
-        onToggleLayer={handleToggleLayer}
-        compactView={compactView}
-        onToggleCompactView={() => setCompactView((v) => !v)}
-        explode={explode}
-        onChangeExplode={setExplode}
-        autoExplodeEnabled={autoExplodeEnabled}
-        explodeSegments={explodeSegments}
-        autoExplodeActiveTankCode={autoExplodeActiveTankCode}
-        onToggleAutoExplode={handleToggleAutoExplode}
-        onToggleExplodeSegment={handleToggleExplodeSegment}
-        simPlaying={simPlaying}
-        onToggleSimPlaying={() => setSimPlaying((v) => !v)}
-        simSpeed={simSpeed}
-        onChangeSimSpeed={setSimSpeed}
-        aerationBoost={aerationBoost}
-        onToggleAerationBoost={handleToggleAerationBoost}
-        flowParticlesEnabled={flowParticlesEnabled}
-        onToggleFlowParticles={() => setFlowParticlesEnabled((v) => !v)}
-        autoRotate={autoRotate}
-        onToggleAutoRotate={() => setAutoRotate((v) => !v)}
-        autoRotateSpeed={autoRotateSpeed}
-        onChangeAutoRotateSpeed={setAutoRotateSpeed}
-        onResetAll={handleResetAll}
-        annotations={annotations}
-        selectedPinId={selectedPinId}
-        pinPlacementMode={pinPlacementMode}
-        onTogglePinPlacement={handleTogglePinPlacement}
-        onOpenAnnotationPanel={() => {
-          setPinPlacementMode(false);
-          setMeasureMode(false);
-          setSelectedId(null);
-          setSelectedMeasureId(null);
-          setAnnotationPanelOpen(true);
-          setLayers((l) => (l.annotations ? l : { ...l, annotations: true }));
-        }}
-        onSelectPin={handleFocusPin}
-        onExportAnnotations={handleExportAnnotations}
-        measurements={measurements}
-        selectedMeasureId={selectedMeasureId}
-        measureMode={measureMode}
-        measureUnit={measureUnit}
-        onChangeMeasureUnit={setMeasureUnit}
-        onToggleMeasureMode={handleToggleMeasureMode}
-        onSelectMeasurement={handleFocusMeasurement}
-        onClearMeasurements={handleClearMeasurements}
-        onExportMeasurementsCsv={handleExportMeasurementsCsv}
-        onExportMeasurementsJson={handleExportMeasurementsJson}
-        onExportReportHtml={handleExportReportHtml}
-        onExportReportPdf={handleExportReportPdf}
-        exportingPdf={exportingPdf}
-      />
+      {/* Field AR Alignment & Capture Control Bar vs Standard Bottom Control Dock */}
+      {arMode ? (
+        <ArControlBar
+          settings={arSettings}
+          cameraStatus={arCamera.status}
+          activeFacingMode={arCamera.activeFacingMode}
+          canSwitchCamera={arCamera.canSwitchCamera}
+          hasFrozenFrame={Boolean(arCamera.frozenFrameUrl)}
+          hasPhotoBackdrop={Boolean(arCamera.photoBackdropUrl)}
+          concreteMode={concreteMode}
+          snapshotSaved={snapshotSaved}
+          gyroNote={arGyroNote}
+          onChangeOpacity={(opacity) =>
+            setArSettings((s) => ({ ...s, modelOpacity: opacity }))
+          }
+          onChangeFov={(fov) => setArSettings((s) => ({ ...s, fov }))}
+          onChangeConcreteMode={setConcreteMode}
+          onToggleLock={() => setArSettings((s) => ({ ...s, lockModel: !s.lockModel }))}
+          onToggleGuide={() => setArSettings((s) => ({ ...s, showGuide: !s.showGuide }))}
+          onToggleGyro={() => {
+            void handleToggleArGyro();
+          }}
+          onRecenterGyro={() => viewportRef.current?.recenterArGyro()}
+          onToggleFreeze={handleToggleArFreeze}
+          onSwitchCamera={handleSwitchArFacing}
+          onUploadPhoto={(file) => {
+            arCamera.setPhotoBackdropFromFile(file);
+            setArSettings((s) => ({ ...s, frozen: false }));
+          }}
+          onReturnToLiveCamera={() => {
+            arCamera.clearPhotoBackdrop();
+            setArSettings((s) => ({ ...s, frozen: false }));
+          }}
+          onCaptureArPhoto={handleCaptureScreenshot}
+          onResetPose={() => {
+            setArSettings((s) => ({ ...s, lockModel: false }));
+            setCameraPresetTrigger((prev) => ({ id: 'overview', seq: (prev?.seq ?? 0) + 1 }));
+          }}
+          onExit={() => {
+            setArMode(false);
+            setArGyroNote(null);
+            setArSettings((s) => ({ ...s, lockModel: false, gyroEnabled: false, frozen: false }));
+          }}
+        />
+      ) : (
+        <BottomControlDock
+          theme={theme}
+          collapsed={dockCollapsed}
+          onToggleCollapse={() => setDockCollapsed((v) => !v)}
+          activePresetId={activePresetId}
+          onSelectPreset={handleSelectPreset}
+          concreteMode={concreteMode}
+          onChangeConcreteMode={setConcreteMode}
+          layers={layers}
+          onToggleLayer={handleToggleLayer}
+          pipeVisibility={pipeVisibility}
+          onTogglePipeCategory={handleTogglePipeCategory}
+          compactView={compactView}
+          onToggleCompactView={() => setCompactView((v) => !v)}
+          explode={explode}
+          onChangeExplode={setExplode}
+          autoExplodeEnabled={autoExplodeEnabled}
+          explodeSegments={explodeSegments}
+          autoExplodeActiveTankCode={autoExplodeActiveTankCode}
+          onToggleAutoExplode={handleToggleAutoExplode}
+          onToggleExplodeSegment={handleToggleExplodeSegment}
+          simPlaying={simPlaying}
+          onToggleSimPlaying={() => setSimPlaying((v) => !v)}
+          simSpeed={simSpeed}
+          onChangeSimSpeed={setSimSpeed}
+          aerationBoost={aerationBoost}
+          onToggleAerationBoost={handleToggleAerationBoost}
+          flowParticlesEnabled={flowParticlesEnabled}
+          onToggleFlowParticles={() => setFlowParticlesEnabled((v) => !v)}
+          autoRotate={autoRotate}
+          onToggleAutoRotate={() => setAutoRotate((v) => !v)}
+          autoRotateSpeed={autoRotateSpeed}
+          onChangeAutoRotateSpeed={setAutoRotateSpeed}
+          onResetAll={handleResetAll}
+          annotations={annotations}
+          selectedPinId={selectedPinId}
+          pinPlacementMode={pinPlacementMode}
+          onTogglePinPlacement={handleTogglePinPlacement}
+          onOpenAnnotationPanel={() => {
+            setPinPlacementMode(false);
+            setMeasureMode(false);
+            setSelectedId(null);
+            setSelectedMeasureId(null);
+            setAnnotationPanelOpen(true);
+            setLayers((l) => (l.annotations ? l : { ...l, annotations: true }));
+          }}
+          onSelectPin={handleFocusPin}
+          onExportAnnotations={handleExportAnnotations}
+          measurements={measurements}
+          selectedMeasureId={selectedMeasureId}
+          measureMode={measureMode}
+          measureUnit={measureUnit}
+          onChangeMeasureUnit={setMeasureUnit}
+          onToggleMeasureMode={handleToggleMeasureMode}
+          onSelectMeasurement={handleFocusMeasurement}
+          onClearMeasurements={handleClearMeasurements}
+          onExportMeasurementsCsv={handleExportMeasurementsCsv}
+          onExportMeasurementsJson={handleExportMeasurementsJson}
+          onExportReportHtml={handleExportReportHtml}
+          onExportReportPdf={handleExportReportPdf}
+          exportingPdf={exportingPdf}
+        />
+      )}
 
       {/* Interactive P&ID Schematic + QCVN 14 Table + OPEX Modal */}
       <PidAndReportDrawer
@@ -2120,13 +2413,15 @@ export default function App() {
         exportingPdf={exportingPdf}
       />
 
-      {/* Toggleable Engineering Performance Monitor (Bottom-Left Corner) */}
-      <PerformanceMonitor
-        theme={theme}
-        open={perfMonitorOpen}
-        stats={perfStats}
-        onToggle={() => setPerfMonitorOpen((v) => !v)}
-      />
+      {/* Toggleable Engineering Performance Monitor (Bottom-Left Corner, hidden in AR View) */}
+      {!arMode && (
+        <PerformanceMonitor
+          theme={theme}
+          open={perfMonitorOpen}
+          stats={perfStats}
+          onToggle={() => setPerfMonitorOpen((v) => !v)}
+        />
+      )}
     </div>
   );
 }
