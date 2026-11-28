@@ -668,6 +668,7 @@ export function buildEquipment(mats: MaterialLibrary): EquipmentBuildResult {
   });
 
   // Widened parallel bridge feeder trench at South-East wall corner near Odor Scrubber BH (X = +1.50, clear 0.96m)
+  // Consolidates ALL water, air, odor, chemical, and Tier-0 380V electrical conduits through one single portal!
   const bridgeLen = 1.12;
   const bridgeCX = 1.5;
   const bridgeCZ = -3.76;
@@ -685,20 +686,12 @@ export function buildEquipment(mats: MaterialLibrary): EquipmentBuildResult {
     trenchGroup.add(bw);
   });
 
-  // Waterproof concrete splash curb around the Wet Pipe Entry Portal (East corner)
+  // Waterproof concrete splash curb around the Consolidated Pipe & Electrical Entry Portal (South-East corner)
   const entryCurb = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.12, 0.32), mats.trenchConcrete);
   entryCurb.position.set(bridgeCX, 0.06, -4.28);
   entryCurb.castShadow = true;
   entryCurb.receiveShadow = true;
   trenchGroup.add(entryCurb);
-
-  // Dedicated SEGREGATED DRY ELECTRICAL DUCT at South-West corner below EP cabinet (X = -5.25, 6.4m away from chemicals!)
-  const elecDuctBot = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, bridgeLen), mats.trenchConcrete);
-  elecDuctBot.position.set(-5.25, -0.36, bridgeCZ);
-  trenchGroup.add(elecDuctBot);
-  const elecCurb = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.28), mats.trenchConcrete);
-  elecCurb.position.set(-5.25, 0.06, -4.28);
-  trenchGroup.add(elecCurb);
 
   // Indoor flush-grated recessed low-level pump suction floor channel (Z = -4.78, X = -0.82..+1.72)
   // Eliminates inverted U-loop air-lock on FP07A suction while keeping the indoor floor 100% flat & walkable!
@@ -713,9 +706,6 @@ export function buildEquipment(mats: MaterialLibrary): EquipmentBuildResult {
   const bridgeGrate = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.03, bridgeLen - 0.18), mats.gratingMetal);
   bridgeGrate.position.set(bridgeCX, -0.008, bridgeCZ + 0.08);
   trenchGratingGroup.add(bridgeGrate);
-  const elecGrate = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, bridgeLen - 0.18), mats.gratingMetal);
-  elecGrate.position.set(-5.25, -0.008, bridgeCZ + 0.08);
-  trenchGratingGroup.add(elecGrate);
 
   // =========================================================================
   // 4. CONTROL HOUSE ARCHITECTURE (NHÀ ĐIỀU HÀNH +0.000 đến +3.500 — BV 06 & 14)

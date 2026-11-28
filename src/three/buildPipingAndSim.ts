@@ -445,33 +445,28 @@ function buildIndoorPipeRacks(parent: THREE.Group, mats: MaterialLibrary) {
     parent.add(m);
   };
 
-  // 1. Widened South-East Wet Pipe Entry Portal Frame (X = +1.04..+1.94, Z = -4.28)
-  // Houses 4 independent chemical lines, Air SUS304→HDPE riser, Clean Water drop, and Low Odor riser
+  // 1. Consolidated South-East Pipe & Electrical Entry Portal Frame (X = +1.04..+1.94, Z = -4.28)
+  // Houses 4 independent chemical lines, Air SUS304→HDPE riser, Tier-0 380V Electrical riser, Clean Water drop, and Low Odor riser
   [1.04, 1.94].forEach((ux) => {
-    addBar(0.045, 2.74, 0.045, ux, 1.37, -4.28);
+    addBar(0.045, 2.94, 0.045, ux, 1.47, -4.28);
     addBar(0.12, 0.02, 0.12, ux, 0.13, -4.28, anchorMat);
   });
-  [0.52, 1.38, 2.15, 2.66].forEach((ry) => {
+  [0.52, 1.38, 2.15, 2.82].forEach((ry) => {
     addBar(0.95, 0.04, 0.045, 1.49, ry, -4.28);
   });
 
-  // 2. Dedicated South-West Segregated Dry Electrical Riser Frame under EP (X = -5.25, Z = -4.28)
-  [-5.36, -5.14].forEach((ux) => {
-    addBar(0.035, 2.94, 0.035, ux, 1.47, -4.28);
-    addBar(0.09, 0.02, 0.09, ux, 0.13, -4.28, anchorMat);
-  });
-  [0.65, 1.65, 2.78].forEach((ry) => {
-    addBar(0.26, 0.035, 0.04, -5.25, ry, -4.28);
-  });
-
-  // 3. North & West Overhead Dry Electrical Cable Tray Brackets (Y = +2.82, Z = -7.70) — 540mm above air piping
-  [-5.25, -3.5, -1.75, 0.0, 1.4].forEach((bx) => {
+  // 2. North, West & East Overhead Dry Electrical Cable Tray Brackets (Y = +2.81) — 530mm above air piping
+  [-5.25, -3.5, -1.75, 0.0, 1.4, 1.9].forEach((bx) => {
     addBar(0.04, 0.03, 0.28, bx, 2.81, -7.72);
     addBar(0.04, 0.18, 0.03, bx, 2.81, -7.84, anchorMat);
   });
   [-5.85, -6.8].forEach((bz) => {
     addBar(0.26, 0.03, 0.04, -5.3, 2.81, bz);
     addBar(0.03, 0.18, 0.04, -5.42, 2.81, bz, anchorMat);
+  });
+  [-6.8, -5.65, -4.65].forEach((bz) => {
+    addBar(0.22, 0.03, 0.04, 1.91, 2.81, bz);
+    addBar(0.03, 0.18, 0.04, 2.005, 2.81, bz, anchorMat);
   });
 
   // 4. East-Wall Mounted Pipe Brackets carrying SUS304 Air Header (X=+1.90, Y=+2.28) cleanly past BH
@@ -1368,24 +1363,42 @@ export function buildPipingAndSim(
   addChemColorBand(pipingGroup, [1.06, 1.6, -4.46], 'y', 0x14b8a6);
 
   // =========================================================================
-  // 6. SEGREGATED DRY 380V/220V ELECTRICAL CONDUIT NETWORK uPVC D90 + D32 BRANCHES
-  //    Exits EP top (-5.05, 1.85, -5.85) → Dedicated South-West Dry Shaft (X=-5.25, Z=-4.28)
-  //    → Main Trench Tier-0 Topmost Dry Trunk hugging South Trench Wall (Tank Side: Z=-2.48, Y=-0.085)
+  // 6. CONSOLIDATED 380V/220V ELECTRICAL CONDUIT NETWORK uPVC D90 + D32 BRANCHES
+  //    Exits EP top (-5.05, 1.85, -5.85) → North/East Overhead Dry Tray (Y=+2.86)
+  //    → Shared South-East Pipe Entry Portal & Bridge Trench (Lane 6: X=+1.60, Tier-0 Y=-0.085)
+  //    → Splits West & East along South Trench Wall (Tank Side: Z=-2.48, Y=-0.085)
   //    → Waterproof IP67 Junction Boxes & Short Direct Branch Conduits to EVERY Tank Compartment
   // =========================================================================
   const ELEC_TRUNK_Y = -0.085;
   const ELEC_TRUNK_Z = -2.48;
 
+  // Main feeder + West wing (continuous from EP → Overhead Tray → Shared SE Bridge Trench → West to T01-A)
   addPipeRun(
     pipingGroup,
     [
       [-5.05, 1.85, -5.85],                 // Exits top of EP control cabinet cleanly
       [-5.05, 2.86, -5.85],
-      [-5.25, 2.86, -5.85],                 // Aligns along West wall dry tray
-      [-5.25, 2.86, -4.28],                 // South along West wall directly to South-West Dry Electrical Shaft
-      [-5.25, ELEC_TRUNK_Y, -4.28],         // Drops cleanly inside West Dry Electrical Shaft (6.4m away from chemicals!)
-      [-5.25, ELEC_TRUNK_Y, ELEC_TRUNK_Z],  // Crosses dry West end to South trench wall adjacent to WWTP tanks
-      [5.15, ELEC_TRUNK_Y, ELEC_TRUNK_Z],   // Full-length dry trunk hugging South trench wall (Z=-2.48, Y=-0.085)!
+      [-5.25, 2.86, -5.85],                 // Aligns onto West wall dry overhead tray
+      [-5.25, 2.86, -7.7],                  // North along West wall to North back wall overhead tray
+      [1.9, 2.86, -7.7],                    // East along North wall overhead tray (580mm above hot-air header!)
+      [1.9, 2.86, -4.46],                   // South along East wall overhead tray (580mm above air, 156mm clear of BH!)
+      [1.6, 2.86, -4.46],                   // Aligns above Clean Water (Y=2.52) with shared Bridge Trench Lane 6 (X=+1.60)
+      [1.6, 2.86, -4.28],                   // Enters consolidated South-East Pipe Entry Portal Frame
+      [1.6, ELEC_TRUNK_Y, -4.28],           // Drops down shared Pipe Entry Portal alongside water/air/chemical pipes
+      [1.6, ELEC_TRUNK_Y, ELEC_TRUNK_Z],    // Runs South through shared Bridge Trench (Tier-0, 109mm above Suction!)
+      [-5.18, ELEC_TRUNK_Y, ELEC_TRUNK_Z],  // West trunk hugging South trench wall all the way to T01-A (-5.18)!
+    ],
+    0.034,
+    mats.pipeElectrical,
+    mats
+  );
+
+  // East wing T-branch from shared Bridge Trench entry (X=+1.60) to T03 mixer MX03-A (X=+5.15)
+  addPipeRun(
+    pipingGroup,
+    [
+      [1.6, ELEC_TRUNK_Y, ELEC_TRUNK_Z],    // Splits East at consolidated Bridge Trench T-junction (X=+1.60)
+      [5.15, ELEC_TRUNK_Y, ELEC_TRUNK_Z],   // East trunk hugging South trench wall all the way to T03 MX03-A (+5.15)!
     ],
     0.034,
     mats.pipeElectrical,
@@ -1409,12 +1422,12 @@ export function buildPipingAndSim(
     pipingGroup.add(plate);
   });
 
-  // Helper: Waterproof IP67 Junction Box (Hộp nối chia ngả chống nước IP67) mounted on South-wall Tier-0 trunk
+  // Helper: Waterproof IP67 Junction Box (Hộp nối chia ngả chống nước IP67) mounted on Tier-0 trunk
   const addIp67JunctionBox = (
     x: number,
     y = ELEC_TRUNK_Y,
     z = ELEC_TRUNK_Z,
-    glandDir: 'south' | 'down' = 'south'
+    glandDir: 'south' | 'down' | 'none' = 'south'
   ) => {
     const jb = new THREE.Group();
     jb.position.set(x, y, z);
@@ -1423,16 +1436,21 @@ export function buildPipingAndSim(
     const lid = new THREE.Mesh(new THREE.BoxGeometry(0.114, 0.022, 0.079), mats.pipeElectrical);
     lid.position.y = 0.04;
     jb.add(lid);
-    const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.035, 10), mats.castIronPump);
-    if (glandDir === 'down') {
-      gland.position.y = -0.055;
-    } else {
-      gland.rotation.x = Math.PI / 2;
-      gland.position.z = 0.048;
+    if (glandDir !== 'none') {
+      const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.035, 10), mats.castIronPump);
+      if (glandDir === 'down') {
+        gland.position.y = -0.055;
+      } else {
+        gland.rotation.x = Math.PI / 2;
+        gland.position.z = 0.048;
+      }
+      jb.add(gland);
     }
-    jb.add(gland);
     pipingGroup.add(jb);
   };
+
+  // Waterproof IP67 Main T-Distribution Box where the consolidated SE Bridge Trench feeder meets the South-wall trunk
+  addIp67JunctionBox(1.6, ELEC_TRUNK_Y, ELEC_TRUNK_Z, 'none');
 
   // Helper: Short direct clash-free Tier-0 branch from South-wall Trench Trunk (Y=-0.085, Z=-2.48)
   // straight into Tank North Wall sleeve (Z=-2.20, Y=-0.32 — strictly 55mm below cover slab soffit -0.250)
@@ -1608,22 +1626,11 @@ export function buildPipingAndSim(
     [5.15, -3.15, -1.65],   // Terminates at MX03-A submersible mixer motor
   ]);
 
-  // Indoor Overhead Dry Electrical Tray along North Back Wall (Y=+2.86, Z=-7.70) feeding AB04, FP07A, QH, DP
-  addPipeRun(
-    pipingGroup,
-    [
-      [-5.25, 2.86, -5.85],
-      [-5.25, 2.86, -7.7],
-      [1.45, 2.86, -7.7],    // 580mm ABOVE hot-air header & 100% clear of all water/chemical lines!
-    ],
-    0.032,
-    mats.pipeElectrical,
-    mats
-  );
-  // End-cap indoor wall distribution box at North-East end of tray + neat drops to AB04-A/B blowers
-  addIp67JunctionBox(1.45, 2.86, -7.7);
+  // Indoor Overhead Dry Electrical Tray taps (off the unified North/East overhead trunk at Y=+2.86, Z=-7.70)
+  // Corner distribution box at North-East corner + neat vertical drops to AB04-A/B blowers
+  addIp67JunctionBox(1.9, 2.86, -7.7, 'none');
   [-3.55, -2.25].forEach((bx) => {
-    addIp67JunctionBox(bx, 2.86, -7.7);
+    addIp67JunctionBox(bx, 2.86, -7.7, 'down');
     addPipeRun(
       pipingGroup,
       [
