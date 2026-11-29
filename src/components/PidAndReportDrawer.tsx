@@ -1,8 +1,6 @@
-import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, FileCode2, FileDown, FileSpreadsheet, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, CheckCircle2, FileCode2, FileDown, FileSpreadsheet, Maximize2, Minimize2, X } from 'lucide-react';
 import {
-  CHEMICAL_TABLE,
-  POWER_TABLE,
   PROJECT_INFO,
   TANKS,
   ThemeMode,
@@ -14,7 +12,8 @@ import { PidDiagramSvg } from './PidDiagramSvg';
 import { OperationalAnalysisPanel } from './OperationalAnalysisPanel';
 import { BoqPanel } from './BoqPanel';
 import { ProcessCalculationPanel } from './ProcessCalculationPanel';
-import { PlcControlDiagramPanel } from './PlcControlDiagramPanel';
+import { DrawingSheetId, PlcControlDiagramPanel } from './PlcControlDiagramPanel';
+import { DynamicOpexPanel } from './DynamicOpexPanel';
 
 type DrawerTab = 'pid-svg' | 'plc' | 'process-calc' | 'boq' | 'pid' | 'qcvn' | 'ops' | 'opex';
 
@@ -27,6 +26,7 @@ interface PidAndReportDrawerProps {
   onExportReportHtml?: () => void;
   onExportReportPdf?: () => void;
   exportingPdf?: boolean;
+  requestedView?: { tab: DrawerTab; sheet?: DrawingSheetId; seq: number } | null;
 }
 
 const PID_MAIN_CHAIN: {
@@ -129,20 +129,35 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
   onExportReportHtml,
   onExportReportPdf,
   exportingPdf = false,
+  requestedView = null,
 }) => {
   const [tab, setTab] = useState<DrawerTab>('pid-svg');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (requestedView) {
+      setTab(requestedView.tab);
+    }
+  }, [requestedView]);
+
   if (!open) return null;
 
   const isDark = theme === 'dark-studio';
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-slate-950/60"
+      className={`fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 ${
+        isFullscreen ? 'p-0' : 'p-3 sm:p-5'
+      }`}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-6xl max-h-[90vh] flex flex-col border rounded-lg shadow-2xl overflow-hidden ${
+        className={`w-full flex flex-col border shadow-2xl overflow-hidden ${
+          isFullscreen
+            ? 'h-screen max-w-none max-h-screen rounded-none'
+            : 'max-w-6xl max-h-[90vh] rounded-lg'
+        } ${
           isDark
             ? 'bg-[#0f172a] border-slate-700 text-slate-100'
             : 'bg-white border-slate-300 text-slate-900'
@@ -184,7 +199,7 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
                 type="button"
                 onClick={onExportReportPdf}
                 disabled={exportingPdf}
-                title="Xuất trực tiếp hồ sơ kỹ thuật, ảnh 3D, QCVN 14, thống kê đo 3D và trọn bộ bản vẽ Sơ đồ 1 sợi & đấu nối PLC (A4 ngang) sang file PDF"
+                title="Xuất trực tiếp hồ sơ kỹ thuật, ảnh 3D, QCVN 14, thống kê đo 3D và trọn bộ bản vẽ Sơ đồ 1 sợi & đấu nối PLC (khổ A2 ngang) sang file PDF"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
               >
                 <FileDown className="w-3.5 h-3.5" />
@@ -206,6 +221,30 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
                 <span>Xuất HTML</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+              aria-label={isFullscreen ? 'Thu gọn cửa sổ hồ sơ kỹ thuật' : 'Phóng to toàn màn hình cửa sổ hồ sơ kỹ thuật'}
+              title={isFullscreen ? 'Thu gọn kích thước mặc định' : 'Phóng to toàn màn hình'}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isFullscreen
+                  ? isDark
+                    ? 'border-sky-500 bg-sky-600 text-white hover:bg-sky-500'
+                    : 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800'
+                  : isDark
+                    ? 'border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+                    : 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {isFullscreen ? 'Thu gọn' : 'Toàn màn hình'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -276,6 +315,11 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
             <PlcControlDiagramPanel
               theme={theme}
               onOpenPid={() => setTab('pid-svg')}
+              requestedSheet={
+                requestedView?.sheet
+                  ? { sheet: requestedView.sheet, seq: requestedView.seq }
+                  : null
+              }
               onSelectEntity={(id) => {
                 onJumpToEntity(id);
                 onClose();
@@ -521,111 +565,7 @@ export const PidAndReportDrawer: React.FC<PidAndReportDrawerProps> = ({
             />
           )}
 
-          {tab === 'opex' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Electrical Consumption */}
-              <div className="space-y-3">
-                <div className="flex items-baseline justify-between">
-                  <h3 className="text-sm font-semibold">
-                    Điện năng tiêu thụ (Đã bỏ bơm WP03-A/B)
-                  </h3>
-                  <span className="font-mono text-xs font-bold text-sky-600 dark:text-sky-400 tabular-nums">
-                    190,13 kWh/ngày · 3,60 kWh/m³
-                  </span>
-                </div>
-                <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-md">
-                  <table className="w-full text-xs border-collapse">
-                    <thead>
-                      <tr
-                        className={
-                          isDark
-                            ? 'bg-slate-800 border-b border-slate-700'
-                            : 'bg-slate-100 border-b border-slate-200'
-                        }
-                      >
-                        <th className="px-2.5 py-2 text-left font-semibold">Thiết bị</th>
-                        <th className="px-2 py-2 text-right font-semibold">kW</th>
-                        <th className="px-2 py-2 text-right font-semibold">Giờ</th>
-                        <th className="px-2.5 py-2 text-right font-semibold">kWh/ngày</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {POWER_TABLE.map((p) => (
-                        <tr key={p.stt}>
-                          <td className="px-2.5 py-1.5">
-                            <span className="font-medium">{p.name}</span>{' '}
-                            <span className="font-mono text-[11px] text-slate-400">({p.code})</span>
-                          </td>
-                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">
-                            {p.powerKw.toFixed(2)}
-                          </td>
-                          <td className="px-2 py-1.5 text-right font-mono tabular-nums">
-                            {p.hoursPerDay}
-                          </td>
-                          <td className="px-2.5 py-1.5 text-right font-mono font-semibold tabular-nums">
-                            {p.kwhPerDay.toFixed(2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Phương án tự chảy tràn T03 → T04 giảm trực tiếp 9,60 kWh/ngày so với phương án dùng
-                  bơm WP03.
-                </p>
-              </div>
-
-              {/* Chemical Operating Cost */}
-              <div className="space-y-3">
-                <div className="flex items-baseline justify-between">
-                  <h3 className="text-sm font-semibold">
-                    Dự toán 04 hệ hóa chất hằng ngày (Q = 52,8 m³/ngày)
-                  </h3>
-                  <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                    65.472 VNĐ/ngày · 1.240 VNĐ/m³
-                  </span>
-                </div>
-                <div className="space-y-2.5">
-                  {CHEMICAL_TABLE.map((c) => {
-                    const share = Math.round((c.costPerDayVnd / PROJECT_INFO.totalChemVnd) * 100);
-                    return (
-                      <div
-                        key={c.stt}
-                        className={`p-3 rounded-md border ${
-                          isDark
-                            ? 'border-slate-700 bg-slate-900/60'
-                            : 'border-slate-200 bg-slate-50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold">
-                            {c.name}{' '}
-                            <span className="font-mono text-slate-400">({c.tankCode})</span>
-                          </span>
-                          <span className="font-mono text-xs font-bold tabular-nums">
-                            {c.costPerDayVnd.toLocaleString('vi-VN')} đ/ngày
-                          </span>
-                        </div>
-                        <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                          <span>
-                            Định mức: {c.dosageKgM3.toFixed(3)} kg/m³ · {c.kgPerDay.toFixed(3)} kg/ngày
-                          </span>
-                          <span>{share}% chi phí</span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 w-full rounded bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className="h-full rounded"
-                            style={{ width: `${share}%`, backgroundColor: c.color }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
+          {tab === 'opex' && <DynamicOpexPanel theme={theme} />}
         </div>
       </div>
     </div>

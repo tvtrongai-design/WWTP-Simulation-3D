@@ -163,11 +163,13 @@ export async function buildBoqWorkbookBuffer(items: BoqItem[] = BOQ_ITEMS): Prom
   const pipeItems = items.filter((i) => i.category === 'piping');
   const totalPipeM = pipeItems.reduce((s, i) => s + i.quantity, 0);
   const fitCount = items.filter((i) => i.category === 'fittings').length;
+  const cableItems = items.filter((i) => i.category === 'cables');
+  const totalCableM = cableItems.reduce((s, i) => s + i.quantity, 0);
 
   ws.mergeCells('A5:C5');
-  ws.getCell('A5').value = `Tổng danh mục BOQ: ${items.length} hạng mục (Thiết bị: ${eqCount} · Đường ống: ${pipeItems.length} · Van & Phụ kiện: ${fitCount})`;
+  ws.getCell('A5').value = `Tổng BOQ: ${items.length} mục (Thiết bị: ${eqCount} · Ống: ${pipeItems.length} · Phụ kiện: ${fitCount} · Cáp điện: ${cableItems.length})`;
   ws.mergeCells('D5:E5');
-  ws.getCell('D5').value = `Tổng chiều dài đường ống (đã gồm 5% hao hụt): ${totalPipeM} m`;
+  ws.getCell('D5').value = `Tổng chiều dài: Ống ${totalPipeM} m · Cáp điện & ĐK ${totalCableM} m`;
   ws.mergeCells('F5:H5');
   ws.getCell('F5').value = `Khổ giấy in: A4 Nằm ngang (Landscape) · Fit All Columns on 1 Page`;
   for (const addr of ['A5', 'D5', 'F5']) {
@@ -207,11 +209,12 @@ export async function buildBoqWorkbookBuffer(items: BoqItem[] = BOQ_ITEMS): Prom
 
   // Populate Categorized Rows
   let currentRowIdx = 8;
-  const categories: BoqCategory[] = ['equipment', 'piping', 'fittings'];
+  const categories: BoqCategory[] = ['equipment', 'piping', 'fittings', 'cables'];
   const dataRowIndicesByCat: Record<BoqCategory, number[]> = {
     equipment: [],
     piping: [],
     fittings: [],
+    cables: [],
   };
 
   for (const cat of categories) {
@@ -291,11 +294,17 @@ export async function buildBoqWorkbookBuffer(items: BoqItem[] = BOQ_ITEMS): Prom
     const lastR = dataRowIndicesByCat[cat][dataRowIndicesByCat[cat].length - 1];
 
     if (cat === 'piping') {
-      subLabel.value = `Cộng Phần ${meta.roman} — Tổng chiều dài toàn bộ các tuyến đường ống công nghệ:`;
+      subLabel.value = `Cộng Phần ${meta.roman} — Tổng chiều dài toàn bộ các tuyến đường ống & ống luồn cáp:`;
       subRow.getCell(6).value = 'm';
       subRow.getCell(7).value = { formula: `SUM(G${firstR}:G${lastR})`, result: totalPipeM };
       subRow.getCell(7).numFmt = '#,##0.##';
       subRow.getCell(8).value = 'Đã bao gồm 5% hao hụt cắt nối & nhánh Bypass DN34';
+    } else if (cat === 'cables') {
+      subLabel.value = `Cộng Phần ${meta.roman} — Tổng chiều dài cáp động lực, điều khiển, tín hiệu & tiếp địa:`;
+      subRow.getCell(6).value = 'm';
+      subRow.getCell(7).value = { formula: `SUM(G${firstR}:G${lastR})`, result: totalCableM };
+      subRow.getCell(7).numFmt = '#,##0.##';
+      subRow.getCell(8).value = 'Đã gồm ~10% dự phòng uốn vòng mương KT & đấu đầu tủ EP';
     } else {
       subLabel.value = `Cộng Phần ${meta.roman} — Số lượng danh mục:`;
       subRow.getCell(6).value = 'Mục';
@@ -304,7 +313,7 @@ export async function buildBoqWorkbookBuffer(items: BoqItem[] = BOQ_ITEMS): Prom
       subRow.getCell(8).value =
         cat === 'equipment'
           ? 'Toàn bộ động cơ chạy DOL 50Hz (không dùng biến tần)'
-          : 'Đầy đủ van bypass T&C, co lơi, co 45° & cùm Inox 304';
+          : 'Đầy đủ van bypass T&C, hộp nối IP68, co lơi, co 45° & cùm Inox 304';
     }
 
     for (let c = 1; c <= 8; c++) {

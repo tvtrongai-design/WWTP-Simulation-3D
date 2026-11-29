@@ -186,15 +186,15 @@ export const POWER_FEEDERS_TABLE: PowerFeederSpec[] = [
   {
     feederId: 'F12',
     tag: 'PLC / HMI',
-    loadName: 'Tủ điều khiển PLC S7-1200',
+    loadName: 'Tủ PLC S7-1200 & HMI Kaman',
     qtyMode: '220V→24VDC',
     powerKw: '0,15',
     ratedCurrentA: '0,8 A',
     breakerSpec: 'MCB 2P-10A + PSU 5A',
     contactorSpec: 'CPU 1214C + SM1223',
-    overloadSpec: 'MCB 24VDC 4A',
-    cableSpec: 'CVV 2×1,5 + LiYCY',
-    controlNote: 'HMI 7" · 18 Phao LS · Còi/Đèn',
+    overloadSpec: 'MCB 24V 4A + Fuse 2A',
+    cableSpec: 'CVV 2×1,5 + Cat6A',
+    controlNote: 'KIH-G070-W · 18 Phao · Còi/Đèn',
     entityId: 'EP',
     phase: 'CTRL',
   },
@@ -563,7 +563,7 @@ export const SingleLineDiagramSvg: React.FC<SvgSheetProps> = ({
         3. Các tuyến cáp động lực 380V đi trong trục ống uPVC D90 mương kỹ thuật và đi âm bản sàn BTCT nắp bể (-0,125 m), tách biệt cáp tín hiệu 24VDC/4–20mA (cáp chống nhiễu LiYCY).
       </text>
       <text x="40" y="767" fill={textSub} fontSize="9.5" fontFamily="sans-serif">
-        4. Vỏ tủ thép sơn tĩnh điện dày 1,5 mm, cấp bảo vệ IP54, có quạt thông gió làm mát + lọc bụi; bố trí đèn báo pha, nút E-STOP và màn hình HMI 7&quot; mặt cánh.
+        4. Vỏ tủ thép sơn tĩnh điện dày 1,5 mm, cấp bảo vệ IP54, có quạt thông gió làm mát + lọc bụi; bố trí đèn báo pha, E-STOP và IoT HMI Kaman KIH-G070-W 7&quot; mặt cánh.
       </text>
       <text x="40" y="783" fill={wireBlue} fontSize="9.5" fontWeight="600" fontFamily="monospace">
         * Bấm trực tiếp vào từng lộ F1–F12 để định vị thiết bị tương ứng trên mô hình BIM 3D.
@@ -594,7 +594,7 @@ export const SingleLineDiagramSvg: React.FC<SvgSheetProps> = ({
         SỐ HIỆU: {PROJECT_INFO.drawingCode}-SLD-01
       </text>
       <text x="1090" y="784" fill={textSub} fontSize="9.2" fontFamily="monospace">
-        TỶ LỆ: NTS · TỜ 01/03
+        TỶ LỆ: NTS · TỜ 01/06
       </text>
     </svg>
   );
@@ -714,28 +714,31 @@ export const PlcWiringSchematicSvg: React.FC<SvgSheetProps> = ({
         );
       })}
 
-      {/* Analog Input AI0 FLOWTECH R250 */}
+      {/* Analog Input AI0 & RS485 FLOWTECH R250 + EM-3P */}
       <g className="cursor-pointer" onClick={() => jump('FLOWTECH')}>
         <rect x="40" y="538" width="396" height="62" rx="4" fill={isDark ? '#172554' : '#f0f9ff'} stroke={wireBlue} strokeWidth="1.4" />
-        <text x="50" y="556" fill={wireBlue} fontSize="10" fontWeight="700" fontFamily="monospace">
-          X2:25–26 · AI0 (IW64) — ĐỒNG HỒ ĐIỆN TỪ FLOWTECH R250
+        <text x="50" y="556" fill={wireBlue} fontSize="9.8" fontWeight="700" fontFamily="monospace">
+          X2:25–26 · AI0 (IW64) + RS485 ID 1 — FLOWTECH R250
         </text>
-        <text x="50" y="572" fill={textMain} fontSize="9.3" fontFamily="sans-serif">
-          Cáp chống nhiễu LiYCY 2×0,75 mm² · Dây 151 (+4–20mA → AI0+) · Dây 152 (0V → 2M)
+        <text x="50" y="572" fill={textMain} fontSize="9.2" fontFamily="sans-serif">
+          RS485 (DB10) + Dự phòng 4–20mA LiYCY 2×0,75: Dây 151 (AI0+) / 152 (2M)
         </text>
-        <text x="50" y="588" fill={textSub} fontSize="9" fontFamily="monospace">
-          Đấu nối tiếp điện trở chuẩn 500Ω (0–10V) hoặc Module SB1231 AI 4–20mA
+        <text x="50" y="588" fill={textSub} fontSize="8.8" fontFamily="monospace">
+          Bus RS485 CB 1241 (ID 1 FLOWTECH · ID 2 EM-3P) + R=500Ω (IW64)
         </text>
         <line x1="436" y1="569" x2="478" y2="569" stroke={wireBlue} strokeWidth="2" />
       </g>
 
-      {/* PROFINET HMI link note */}
+      {/* Ethernet Modbus TCP & CB 1241 RS485 Bus link note */}
       <rect x="40" y="610" width="396" height="48" rx="4" fill={bg} stroke={wireAmber} />
-      <text x="50" y="628" fill={wireAmber} fontSize="9.8" fontWeight="700" fontFamily="monospace">
-        CỔNG TRUYỀN THÔNG PROFINET (RJ45 — CAT6 CHỐNG NHIỄU)
+      <text x="50" y="626" fill={wireAmber} fontSize="9.1" fontWeight="700" fontFamily="monospace">
+        LAN MODBUS TCP (PORT 502 · MB_SERVER) &amp; CB 1241 RS485
       </text>
-      <text x="50" y="645" fill={textSub} fontSize="9.2" fontFamily="sans-serif">
-        PLC S7-1200 (IP: 192.168.0.1) ↔ Màn hình HMI 7&quot; KTP700 Basic (IP: 192.168.0.2)
+      <text x="50" y="640" fill={textSub} fontSize="8.8" fontFamily="sans-serif">
+        192.168.0.1:502 ↔ HMI Kaman (192.168.0.2) · DB14 (40001–40026) · SEC kWh/m³
+      </text>
+      <text x="50" y="653" fill={wireGreen} fontSize="8.2" fontFamily="monospace">
+        CB 1241: ID 1 FLOWTECH + ID 2 EM-3P · HMI COM1 dự phòng · Nguồn X1:1-2 (2A)
       </text>
 
       {/* ==================== CENTER PANEL: PLC CPU 1214C + SM1223 + DOMINO X3 ==================== */}
@@ -747,17 +750,17 @@ export const PlcWiringSchematicSvg: React.FC<SvgSheetProps> = ({
 
       {/* PLC Hardware Block */}
       <rect x="492" y="122" width="360" height="74" rx="4" fill={bg} stroke={wireBlue} strokeWidth="1.4" />
-      <text x="672" y="140" textAnchor="middle" fill={wireBlue} fontSize="11" fontWeight="700" fontFamily="monospace">
-        CPU 1214C DC/DC/RLY (14 DI / 10 DO / 2 AI)
+      <text x="672" y="140" textAnchor="middle" fill={wireBlue} fontSize="10.8" fontWeight="700" fontFamily="monospace">
+        CPU 1214C + CB 1241 RS485 + SM1223 (DC/RLY)
       </text>
-      <text x="672" y="156" textAnchor="middle" fill={textMain} fontSize="10" fontFamily="monospace">
-        + MODULE MỞ RỘNG SM1223 DC/RLY (16 DI / 16 DO)
+      <text x="672" y="156" textAnchor="middle" fill={textMain} fontSize="9.8" fontFamily="monospace">
+        24 DI / 16 DO + 2 AI (IW64) + Modbus RTU Master (DB10/DB14)
       </text>
-      <text x="672" y="172" textAnchor="middle" fill={textSub} fontSize="9.2" fontFamily="sans-serif">
-        Chân chung ngõ ra 1L, 2L, 3L cấp nguồn điều khiển 220VAC (sau cầu chì 4A &amp; E-STOP)
+      <text x="672" y="172" textAnchor="middle" fill={textSub} fontSize="9.1" fontFamily="sans-serif">
+        Chân chung 1L, 2L, 3L cấp 220VAC (MCB 4A &amp; E-STOP) · Tính SEC (kWh/m³)
       </text>
       <text x="672" y="186" textAnchor="middle" fill={wireRed} fontSize="9" fontWeight="700" fontFamily="monospace">
-        TỔNG DỰ PHÒNG: 6 DI · 6 DO · 1 AI (MỞ RỘNG ĐO DO / pH ONLINE)
+        DỰ PHÒNG: 6 DI · 6 DO · 1 AI + CHI TIẾT ĐẤU CHÂN XEM TỜ 05/06
       </text>
 
       {/* DO Rows Table */}
@@ -970,7 +973,7 @@ export const PlcWiringSchematicSvg: React.FC<SvgSheetProps> = ({
         SỐ HIỆU: {PROJECT_INFO.drawingCode}-WIR-02
       </text>
       <text x="1090" y="784" fill={textSub} fontSize="9.2" fontFamily="monospace">
-        TỶ LỆ: NTS · TỜ 02/03
+        TỶ LỆ: NTS · TỜ 02/06
       </text>
     </svg>
   );
@@ -978,7 +981,7 @@ export const PlcWiringSchematicSvg: React.FC<SvgSheetProps> = ({
 
 export interface PlcIoRow {
   address: string;
-  channelType: 'DI' | 'DO' | 'AI';
+  channelType: 'DI' | 'DO' | 'AI' | 'COM';
   signalName: string;
   deviceCode: string;
   starter: string;
@@ -1047,7 +1050,7 @@ export const PLC_IO_LIST: PlcIoRow[] = [
     signalName: 'Phao báo cạn 04 bồn hóa chất ChT01–04',
     deviceCode: 'LS-ChT01..04',
     starter: 'Tiếp điểm khô',
-    interlockRule: 'Cắt bơm định lượng tương ứng và báo cảnh báo "Hết hóa chất" trên HMI 7"',
+    interlockRule: 'Cắt bơm định lượng tương ứng và báo cảnh báo "Hết hóa chất" trên HMI Kaman KIH-G070-W (DB13.DBX0.13)',
     entityId: 'ChT',
   },
   {
@@ -1056,16 +1059,25 @@ export const PLC_IO_LIST: PlcIoRow[] = [
     signalName: 'Tiếp điểm báo quá tải Rơ-le nhiệt các cụm động cơ',
     deviceCode: 'OL1 – OL18',
     starter: '95-96 / 97-98',
-    interlockRule: 'Khi bơm A báo Trip quá tải → PLC lập tức chuyển sang bơm B dự phòng & hú còi',
+    interlockRule: 'Khi bơm A báo Trip quá tải → PLC lập tức chuyển sang bơm B dự phòng, hú còi & log Alarm HMI',
     entityId: 'EP',
   },
   {
     address: 'IW64',
     channelType: 'AI',
-    signalName: 'Lưu lượng tức thời & Tổng đầu vào (4–20mA)',
+    signalName: 'Lưu lượng tức thời dự phòng kép (4–20mA)',
     deviceCode: 'FLOWTECH R250',
     starter: '4–20mA / 24VDC',
-    interlockRule: 'Hiển thị m³/h & m³/ngày trên HMI; cảnh báo sớm khi vượt tải 52,8 m³/ngày & kiểm chuẩn bypass T&C',
+    interlockRule: 'Tín hiệu song song/dự phòng với RS485 ID 1; kiểm chuẩn lưu lượng bơm T&C và cảnh báo >52,8 m³/ng',
+    entityId: 'FLOWTECH',
+  },
+  {
+    address: 'CB 1241 (RS485)',
+    channelType: 'COM',
+    signalName: 'Bus RS485 Modbus RTU (ID 1 FLOWTECH + ID 2 EM-3P)',
+    deviceCode: 'FLOWTECH + EM-3P',
+    starter: '9600 8-N-1 · 120Ω',
+    interlockRule: 'Đọc trực tiếp m³/h, m³ tổng (DB10) & kW, kWh, PF, U/I tủ EP (DB14); PLC tính SEC = kWh/m³ lên HMI',
     entityId: 'FLOWTECH',
   },
   {
@@ -1301,7 +1313,7 @@ export const PlcArchitectureSvg: React.FC<SvgSheetProps> = ({
         { y: 350, code: 'LS-02 (I0.5–I0.7)', desc: 'Phao T02 Điều hòa (Chạy WP02 / Cạn)', id: 'T02', c: accentEmerald },
         { y: 386, code: 'LS-07A/B (I1.0–I1.5)', desc: 'Phao T07A (FP07A) & T07B (WP07B)', id: 'T07A', c: accentEmerald },
         { y: 422, code: 'LS-ChT + OL (I1.6–I2.7)', desc: 'Báo cạn 4 bồn HC & Quá tải nhiệt OL', id: 'ChT', c: accentAmber },
-        { y: 458, code: 'FLOWTECH R250 (IW64)', desc: 'AI 4–20mA · Kiểm chuẩn Bypass & Vượt tải', id: 'FLOWTECH', c: accentBlue },
+        { y: 458, code: 'FLOWTECH + EM-3P (RS485)', desc: 'CB 1241 ID 1–2 (+ IW64 dự phòng) · DB10/DB14', id: 'FLOWTECH', c: accentBlue },
       ].map((s) => (
         <g key={s.code} className="cursor-pointer" onClick={() => jump(s.id)}>
           <rect x="28" y={s.y} width="250" height="30" rx="4" fill={isDark ? '#0f172a' : '#f8fafc'} stroke={s.c} strokeWidth="1.2" />
@@ -1331,14 +1343,14 @@ export const PlcArchitectureSvg: React.FC<SvgSheetProps> = ({
       </text>
 
       <rect x="358" y="118" width="238" height="66" rx="5" fill={isDark ? '#0f172a' : '#f0f9ff'} stroke={accentBlue} />
-      <text x="477" y="136" textAnchor="middle" fill={textMain} fontSize="10.5" fontWeight="700" fontFamily="monospace">
-        HMI CẢM ỨNG 7&quot; (PROFINET)
+      <text x="477" y="135" textAnchor="middle" fill={textMain} fontSize="10" fontWeight="700" fontFamily="monospace">
+        IOT HMI KAMAN KIH-G070-W (7&quot;)
       </text>
-      <text x="477" y="152" textAnchor="middle" fill={textSub} fontSize="9.2" fontFamily="sans-serif">
-        Giám sát trạng thái · Giờ chạy luân phiên
+      <text x="477" y="151" textAnchor="middle" fill={textSub} fontSize="8.6" fontFamily="sans-serif">
+        LAN Modbus TCP (Port 502 · MB_SERVER) + Wi-Fi EdgeAccess2
       </text>
-      <text x="477" y="168" textAnchor="middle" fill={accentBlue} fontSize="9" fontFamily="monospace">
-        Đọc FLOWTECH · Cảnh báo &gt;52,8 m³/ng
+      <text x="477" y="167" textAnchor="middle" fill={accentBlue} fontSize="8.8" fontFamily="monospace">
+        Trend eMMC · kW/kWh · SEC (kWh/m³) · Báo &gt;52,8 m³
       </text>
 
       <line x1="477" y1="184" x2="477" y2="206" stroke={accentBlue} strokeWidth="2" markerEnd="url(#plc-arrow-blue)" />
@@ -1348,7 +1360,7 @@ export const PlcArchitectureSvg: React.FC<SvgSheetProps> = ({
         PLC SIEMENS S7-1200 (1214C)
       </text>
       <text x="477" y="245" textAnchor="middle" fill={textSub} fontSize="9" fontFamily="monospace">
-        + SM1223 (16 DI / 16 DO RLY)
+        + CB 1241 RS485 + SM1223 (16DI/16DO)
       </text>
       <line x1="368" y1="254" x2="586" y2="254" stroke={cardStroke} />
       <text x="368" y="272" fill={textMain} fontSize="9.4" fontWeight="600" fontFamily="sans-serif">
@@ -1425,7 +1437,7 @@ export const PlcArchitectureSvg: React.FC<SvgSheetProps> = ({
           y: 212,
           tag: 'WP04-A/B (0,75kW)',
           k: 'DOL K7/K8',
-          sub: 'Bơm tuần hoàn Nitrate T04 → T03 · 3,0 m³/h',
+          sub: 'Bơm tuần hoàn Nitrate T04 → T03 · 3,5–4,0 m³/h',
           byp: 'Bypass DN34 hồi T04',
           id: 'T04',
           c: accentBlue,
@@ -1571,7 +1583,7 @@ export const PlcArchitectureSvg: React.FC<SvgSheetProps> = ({
         Q_THIẾT KẾ CHUẨN
       </text>
       <text x="777" y="638" textAnchor="middle" fill={textMain} fontSize="9.6" fontFamily="monospace">
-        2,20 m³/h · 3,0 m³/h
+        2,20 m³/h · 3,8 m³/h
       </text>
       <text x="777" y="650" textAnchor="middle" fill={textSub} fontSize="8.6" fontFamily="sans-serif">
         (Kiểm chứng FLOWTECH / FM07B)
@@ -1609,4 +1621,438 @@ export const PlcArchitectureSvg: React.FC<SvgSheetProps> = ({
     </svg>
   );
 };
+
+/**
+ * TỜ 04: SƠ ĐỒ ĐẤU NỐI & CÀI ĐẶT IOT HMI KAMAN KIH-G070-W ↔ PLC S7-1200 (MMQN-1025-HMI-04)
+ */
+export const KamanHmiWiringSvg: React.FC<SvgSheetProps> = ({
+  theme,
+  svgRef,
+  onSelectEntity,
+}) => {
+  const isDark = theme === 'dark-studio';
+  const bg = isDark ? '#0b1220' : '#ffffff';
+  const frameStroke = isDark ? '#334155' : '#0f172a';
+  const gridSub = isDark ? '#1e293b' : '#e2e8f0';
+  const textMain = isDark ? '#f1f5f9' : '#0f172a';
+  const textSub = isDark ? '#94a3b8' : '#475569';
+  const wireRed = isDark ? '#f87171' : '#dc2626';
+  const wireBlue = isDark ? '#38bdf8' : '#0284c7';
+  const wireGreen = isDark ? '#34d399' : '#059669';
+  const wireAmber = isDark ? '#fbbf24' : '#d97706';
+  const wirePurple = isDark ? '#c084fc' : '#7c3aed';
+  const cardBg = isDark ? '#111c32' : '#f8fafc';
+
+  const jump = (id?: string) => {
+    if (id && onSelectEntity) onSelectEntity(id);
+  };
+
+  return (
+    <svg
+      ref={svgRef}
+      viewBox="0 0 1320 820"
+      className="w-full h-auto block select-none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <marker id="hmi-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill={wireBlue} />
+        </marker>
+        <marker id="hmi-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill={wireGreen} />
+        </marker>
+        <marker id="hmi-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill={wireAmber} />
+        </marker>
+        <marker id="hmi-arr-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill={wirePurple} />
+        </marker>
+      </defs>
+
+      {/* Outer CAD Border */}
+      <rect x="0" y="0" width="1320" height="820" fill={bg} />
+      <rect x="12" y="12" width="1296" height="796" fill="none" stroke={frameStroke} strokeWidth="2" />
+      <rect x="18" y="18" width="1284" height="784" fill="none" stroke={gridSub} strokeWidth="0.8" />
+
+      {/* Header */}
+      <text x="32" y="42" fill={textMain} fontSize="14" fontWeight="700" fontFamily="sans-serif">
+        TỜ 04 · SƠ ĐỒ ĐẤU NỐI &amp; CẤU HÌNH IOT HMI KAMAN KIH-G070-W ↔ PLC SIEMENS S7-1200 (CPU 1214C)
+      </text>
+      <text x="32" y="59" fill={textSub} fontSize="9.9" fontFamily="monospace">
+        Mạng LAN Modbus TCP/IP (Port 502 · MB_SERVER) · CB 1241 RS485 (ID 1 FLOWTECH + ID 2 EM-3P) · Wi-Fi EdgeAccess2 · DB14 (40001–40026)
+      </text>
+      <rect x="1030" y="25" width="256" height="32" rx="4" fill={isDark ? '#172554' : '#eff6ff'} stroke={wireBlue} />
+      <text x="1158" y="45" textAnchor="middle" fill={wireBlue} fontSize="11" fontWeight="700" fontFamily="monospace">
+        MÃ BẢN VẼ: {PROJECT_INFO.drawingCode}-HMI-04
+      </text>
+      <line x1="18" y1="68" x2="1302" y2="68" stroke={gridSub} strokeWidth="1" />
+
+      {/* ==================== COLUMN 1: POWER & FIELD INTERFACES ==================== */}
+      <rect x="28" y="82" width="320" height="588" rx="5" fill={cardBg} stroke={wireGreen} strokeWidth="1.4" />
+      <rect x="28" y="82" width="320" height="28" rx="4" fill={isDark ? '#064e3b' : '#059669'} />
+      <text x="40" y="100" fill="#ffffff" fontSize="10.8" fontWeight="700" fontFamily="sans-serif">
+        A. NGUỒN 24VDC &amp; THIẾT BỊ HIỆN TRƯỜNG
+      </text>
+
+      {/* PSU 24VDC + Fuse 2A */}
+      <g className="cursor-pointer" onClick={() => jump('EP')}>
+        <rect x="42" y="124" width="292" height="106" rx="4" fill={bg} stroke={wireRed} strokeWidth="1.3" />
+        <text x="54" y="143" fill={wireRed} fontSize="10" fontWeight="700" fontFamily="monospace">
+          1. NGUỒN PSU 24VDC / 5A (CẦU ĐẤU X1)
+        </text>
+        <text x="54" y="160" fill={textMain} fontSize="9.2" fontFamily="sans-serif">
+          • MCB 2P-10A (220VAC) → PSU 24VDC / 5A
+        </text>
+        <text x="54" y="176" fill={textMain} fontSize="9.2" fontFamily="sans-serif">
+          • Nhánh riêng Cầu chì ống 2A → KIH-G070-W
+        </text>
+        <text x="54" y="192" fill={textSub} fontSize="8.8" fontFamily="monospace">
+          X1:1 (+24V Dây 01) · X1:2 (0V Dây 02) · PE
+        </text>
+        <text x="54" y="210" fill={wireGreen} fontSize="8.6" fontWeight="700" fontFamily="monospace">
+          Tiêu thụ HMI: 4,2W (0,18A @ 24V · Dải 10,8–28V)
+        </text>
+      </g>
+
+      {/* FLOWTECH R250 */}
+      <g className="cursor-pointer" onClick={() => jump('FLOWTECH')}>
+        <rect x="42" y="246" width="292" height="96" rx="4" fill={bg} stroke={wireBlue} strokeWidth="1.3" />
+        <text x="54" y="265" fill={wireBlue} fontSize="9.8" fontWeight="700" fontFamily="monospace">
+          2. ĐỒNG HỒ LƯU LƯỢNG FLOWTECH R250
+        </text>
+        <text x="54" y="282" fill={textMain} fontSize="9.1" fontFamily="sans-serif">
+          • Chính: RS485 Slave ID 1 → PLC CB 1241 (DB10)
+        </text>
+        <text x="54" y="298" fill={textSub} fontSize="8.7" fontFamily="monospace">
+          • Kép: 4–20mA (Dây 151/152) → AI0 IW64 + R=500Ω
+        </text>
+        <text x="54" y="315" fill={wireBlue} fontSize="8.5" fontWeight="700" fontFamily="monospace">
+          Đọc m³/h (DB10.DBD0) &amp; m³ tổng (DB10.DBD4)
+        </text>
+        <text x="54" y="330" fill={textSub} fontSize="8.4" fontFamily="sans-serif">
+          Cộng dồn ngày, cảnh báo &gt;52,8 m³/ng &amp; chuẩn T&amp;C
+        </text>
+      </g>
+
+      {/* Energy Meter EM-3P RS485 */}
+      <g className="cursor-pointer" onClick={() => jump('EP')}>
+        <rect x="42" y="358" width="292" height="96" rx="4" fill={bg} stroke={wireAmber} strokeWidth="1.3" />
+        <text x="54" y="377" fill={wireAmber} fontSize="9.8" fontWeight="700" fontFamily="monospace">
+          3. ĐỒNG HỒ ĐIỆN TỦ EP (EM-3P · RS485)
+        </text>
+        <text x="54" y="394" fill={textMain} fontSize="9.1" fontFamily="sans-serif">
+          • Đo P (kW), kWh, U/I, cosφ → PLC tính SEC (kWh/m³)
+        </text>
+        <text x="54" y="410" fill={textSub} fontSize="8.7" fontFamily="monospace">
+          Bus RS485 CB 1241 (Slave ID 2 · DB14) · 9600 8-N-1
+        </text>
+        <text x="54" y="427" fill={wireAmber} fontSize="8.5" fontWeight="700" fontFamily="monospace">
+          Dự phòng đấu thẳng HMI COM1 (Pin 1: A+ / Pin 6: B-)
+        </text>
+        <text x="54" y="442" fill={textSub} fontSize="8.4" fontFamily="sans-serif">
+          Điện trở cuối tuyến R = 120Ω · Cáp LiYCY 2×0,75 STP
+        </text>
+      </g>
+
+      {/* Wi-Fi Router / Cloud */}
+      <rect x="42" y="470" width="292" height="114" rx="4" fill={isDark ? '#2e1065' : '#faf5ff'} stroke={wirePurple} strokeWidth="1.3" />
+      <text x="54" y="489" fill={wirePurple} fontSize="10" fontWeight="700" fontFamily="monospace">
+        4. MẠNG WI-FI TTTM &amp; CLOUD EDGEACCESS2
+      </text>
+      <text x="54" y="506" fill={textMain} fontSize="9.2" fontFamily="sans-serif">
+        • Kết nối không dây IEEE 802.11 b/g/n (2,4 GHz)
+      </text>
+      <text x="54" y="522" fill={textSub} fontSize="8.8" fontFamily="monospace">
+        DHCP / VLAN IoT TTTM (Khác dải 192.168.0.x)
+      </text>
+      <text x="54" y="539" fill={wirePurple} fontSize="8.6" fontWeight="700" fontFamily="sans-serif">
+        • EdgeAccess2: Xem VNC &amp; Nạp PLC TIA từ xa
+      </text>
+      <text x="54" y="555" fill={wirePurple} fontSize="8.6" fontWeight="700" fontFamily="sans-serif">
+        • M-IoT: Đẩy cảnh báo sự cố &amp; lưu lượng về App
+      </text>
+      <text x="54" y="572" fill={textSub} fontSize="8.3" fontFamily="monospace">
+        * Yêu cầu cường độ sóng tại tủ EP ≥ -70 dBm
+      </text>
+
+      {/* Safety Interlock Box */}
+      <rect x="42" y="596" width="292" height="60" rx="4" fill={isDark ? '#2a1215' : '#fef2f2'} stroke={wireRed} />
+      <text x="54" y="614" fill={wireRed} fontSize="9.6" fontWeight="700" fontFamily="monospace">
+        NGUYÊN TẮC AN TOÀN HMI ↔ PHẦN CỨNG:
+      </text>
+      <text x="54" y="630" fill={textSub} fontSize="8.8" fontFamily="sans-serif">
+        Nút nhấn mềm trên KIH-G070-W chỉ hiệu lực khi tủ
+      </text>
+      <text x="54" y="644" fill={textSub} fontSize="8.8" fontFamily="sans-serif">
+        ở AUTO; E-STOP, PFR &amp; OL 95-96 luôn cắt cứng!
+      </text>
+
+      {/* ==================== COLUMN 2: S7-1200 <-> KAMAN KIH-G070-W WIRING ==================== */}
+      <rect x="366" y="82" width="520" height="588" rx="5" fill={cardBg} stroke={wireBlue} strokeWidth="1.6" />
+      <rect x="366" y="82" width="520" height="28" rx="4" fill={isDark ? '#0c4a6e' : '#0284c7'} />
+      <text x="378" y="100" fill="#ffffff" fontSize="10.8" fontWeight="700" fontFamily="sans-serif">
+        B. SƠ ĐỒ ĐẤU NỐI TRỰC TIẾP S7-1200 ↔ IOT HMI KAMAN KIH-G070-W
+      </text>
+
+      {/* PLC S7-1200 Box */}
+      <rect x="384" y="124" width="484" height="170" rx="5" fill={bg} stroke={wireBlue} strokeWidth="1.5" />
+      <rect x="384" y="124" width="484" height="26" rx="4" fill={isDark ? '#172554' : '#dbeafe'} />
+      <text x="626" y="141" textAnchor="middle" fill={wireBlue} fontSize="10.5" fontWeight="700" fontFamily="monospace">
+        PLC SIEMENS S7-1200 · CPU 1214C DC/DC/RLY + SM1223
+      </text>
+      <text x="398" y="169" fill={textMain} fontSize="9.6" fontWeight="700" fontFamily="monospace">
+        IP Tĩnh: 192.168.0.1 / 255.255.255.0 · PROFINET X1 P1 (Port 502)
+      </text>
+      <text x="398" y="187" fill={textSub} fontSize="9" fontFamily="sans-serif">
+        1. Khối MB_SERVER (TCON_IP_v4): InterfaceId 64 · ID 1 · LocalPort 502 · Unit ID 1
+      </text>
+      <text x="398" y="204" fill={textSub} fontSize="9" fontFamily="sans-serif">
+        2. DB14 (MB_HOLD_REG): Bỏ &quot;Optimized block access&quot; · P#DB14.DBX0.0 WORD 30 (40001–40026)
+      </text>
+      <text x="398" y="221" fill={textSub} fontSize="9" fontFamily="sans-serif">
+        3. CB 1241 RS485 (MB_MASTER): Poll FLOWTECH (ID 1) + EM-3P (ID 2) · Tính SEC (kWh/m³)
+      </text>
+
+      {/* Bottom Pins on PLC */}
+      <rect x="402" y="242" width="130" height="40" rx="3" fill={isDark ? '#1e293b' : '#f1f5f9'} stroke={wireRed} />
+      <text x="467" y="258" textAnchor="middle" fill={wireRed} fontSize="8.8" fontWeight="700" fontFamily="monospace">
+        L+ / M / PE
+      </text>
+      <text x="467" y="273" textAnchor="middle" fill={textSub} fontSize="8.2" fontFamily="monospace">
+        24VDC (X1:1-2)
+      </text>
+
+      <rect x="556" y="242" width="150" height="40" rx="3" fill={isDark ? '#172554' : '#e0f2fe'} stroke={wireBlue} strokeWidth="1.5" />
+      <text x="631" y="258" textAnchor="middle" fill={wireBlue} fontSize="9" fontWeight="700" fontFamily="monospace">
+        PROFINET X1 P1
+      </text>
+      <text x="631" y="273" textAnchor="middle" fill={textMain} fontSize="8.4" fontFamily="monospace">
+        RJ45 · 192.168.0.1
+      </text>
+
+      <rect x="730" y="242" width="124" height="40" rx="3" fill={isDark ? '#064e3b' : '#ecfdf5'} stroke={wireGreen} />
+      <text x="792" y="258" textAnchor="middle" fill={wireGreen} fontSize="8.6" fontWeight="700" fontFamily="monospace">
+        CB 1241 RS485 + AI0
+      </text>
+      <text x="792" y="273" textAnchor="middle" fill={textSub} fontSize="8.1" fontFamily="monospace">
+        ID1 FLOWTECH · ID2 EM
+      </text>
+
+      {/* Interconnecting Wires between PLC and HMI */}
+      {/* Power 24VDC line */}
+      <path d="M 467 282 L 467 398" stroke={wireRed} strokeWidth="2.4" markerEnd="url(#hmi-arr-amber)" />
+      <rect x="384" y="320" width="166" height="46" rx="3" fill={bg} stroke={wireRed} />
+      <text x="467" y="337" textAnchor="middle" fill={wireRed} fontSize="8.6" fontWeight="700" fontFamily="monospace">
+        NGUỒN 24VDC + PE
+      </text>
+      <text x="467" y="351" textAnchor="middle" fill={textSub} fontSize="8" fontFamily="monospace">
+        Dây 01/02 (1,0mm²) · Fuse 2A
+      </text>
+      <text x="467" y="362" textAnchor="middle" fill={wireGreen} fontSize="7.8" fontFamily="monospace">
+        FG → Thanh PE (R ≤ 4Ω)
+      </text>
+
+      {/* Ethernet Cat6A STP line */}
+      <path d="M 631 282 L 631 398" stroke={wireBlue} strokeWidth="3" markerStart="url(#hmi-arr-blue)" markerEnd="url(#hmi-arr-blue)" />
+      <rect x="556" y="314" width="152" height="58" rx="3" fill={isDark ? '#172554' : '#f0f9ff'} stroke={wireBlue} strokeWidth="1.3" />
+      <text x="632" y="331" textAnchor="middle" fill={wireBlue} fontSize="8.8" fontWeight="700" fontFamily="monospace">
+        CAT6A STP (T568B)
+      </text>
+      <text x="632" y="346" textAnchor="middle" fill={textMain} fontSize="8.2" fontFamily="monospace">
+        MODBUS TCP (PORT 502)
+      </text>
+      <text x="632" y="360" textAnchor="middle" fill={wireBlue} fontSize="8.2" fontWeight="700" fontFamily="monospace">
+        Unit ID 1 · Word ABCD
+      </text>
+
+      {/* RS485 + WiFi indicator */}
+      <path d="M 792 314 L 792 398" stroke={wireAmber} strokeWidth="2" strokeDasharray="4,2" markerEnd="url(#hmi-arr-amber)" />
+      <rect x="720" y="320" width="144" height="46" rx="3" fill={bg} stroke={wireAmber} />
+      <text x="792" y="337" textAnchor="middle" fill={wireAmber} fontSize="8.4" fontWeight="700" fontFamily="monospace">
+        COM1 DỰ PHÒNG + WI-FI
+      </text>
+      <text x="792" y="351" textAnchor="middle" fill={textSub} fontSize="7.9" fontFamily="monospace">
+        Chính: CB 1241 → DB10/14
+      </text>
+      <text x="792" y="362" textAnchor="middle" fill={wirePurple} fontSize="7.8" fontFamily="monospace">
+        Wi-Fi → EdgeAccess2 Cloud
+      </text>
+
+      {/* Kaman KIH-G070-W Box */}
+      <rect x="384" y="400" width="484" height="256" rx="6" fill={bg} stroke={wireAmber} strokeWidth="1.8" />
+      <rect x="384" y="400" width="484" height="28" rx="5" fill={isDark ? '#78350f' : '#d97706'} />
+      <text x="626" y="418" textAnchor="middle" fill="#ffffff" fontSize="10.8" fontWeight="700" fontFamily="monospace">
+        IOT HMI KAMAN KIH-G070-W (7&quot; TFT · 1024×600 · IP65 MẶT TRƯỚC)
+      </text>
+
+      {/* Top ports of Kaman HMI */}
+      <rect x="402" y="438" width="130" height="36" rx="3" fill={isDark ? '#2a1215' : '#fef2f2'} stroke={wireRed} />
+      <text x="467" y="453" textAnchor="middle" fill={wireRed} fontSize="8.6" fontWeight="700" fontFamily="monospace">
+        DC24V (+ / - / FG)
+      </text>
+      <text x="467" y="467" textAnchor="middle" fill={textSub} fontSize="8" fontFamily="monospace">
+        10,8–28VDC · 4,2W
+      </text>
+
+      <rect x="556" y="438" width="150" height="36" rx="3" fill={isDark ? '#172554' : '#e0f2fe'} stroke={wireBlue} strokeWidth="1.4" />
+      <text x="631" y="453" textAnchor="middle" fill={wireBlue} fontSize="8.8" fontWeight="700" fontFamily="monospace">
+        LAN RJ45 (10/100M)
+      </text>
+      <text x="631" y="467" textAnchor="middle" fill={textMain} fontSize="8.2" fontFamily="monospace">
+        IP: 192.168.0.2
+      </text>
+
+      <rect x="720" y="438" width="134" height="36" rx="3" fill={isDark ? '#2e1065' : '#faf5ff'} stroke={wirePurple} />
+      <text x="787" y="453" textAnchor="middle" fill={wirePurple} fontSize="8.5" fontWeight="700" fontFamily="monospace">
+        COM0/1 + WI-FI + USB
+      </text>
+      <text x="787" y="467" textAnchor="middle" fill={textSub} fontSize="7.9" fontFamily="monospace">
+        RS485 Pin1/6 · EdgeAccess2
+      </text>
+
+      {/* Inside Kaman HMI Configuration Summary */}
+      <line x1="398" y1="484" x2="854" y2="484" stroke={gridSub} />
+      <text x="398" y="502" fill={wireAmber} fontSize="9.8" fontWeight="700" fontFamily="monospace">
+        CÀI ĐẶT TRÊN PHẦN MỀM KAMAN DESIGNER 2 &amp; PHẦN CỨNG:
+      </text>
+      <text x="398" y="520" fill={textMain} fontSize="9.1" fontFamily="sans-serif">
+        • Phần cứng: ARM 2×1GHz · 256MB RAM · 4GB eMMC · Khoét lỗ cánh tủ EP: 192 × 138 mm
+      </text>
+      <text x="398" y="537" fill={textMain} fontSize="9" fontFamily="sans-serif">
+        • Driver PLC: Modbus TCP/IP Master · IP 192.168.0.1 · Port 502 · Unit ID 1 · ABCD · Poll 300ms
+      </text>
+      <text x="398" y="554" fill={textMain} fontSize="9" fontFamily="sans-serif">
+        • Dữ liệu năng lượng &amp; lưu lượng: Đọc đồng bộ thanh ghi 40001–40026 (DB14) · COM1 dự phòng RTU
+      </text>
+      <text x="398" y="571" fill={textMain} fontSize="9.1" fontFamily="sans-serif">
+        • Lưu trữ cục bộ: Data Logger chu kỳ 60s &amp; Lịch sử Alarm ≥ 365 ngày trên Flash 4GB eMMC
+      </text>
+      <text x="398" y="588" fill={wirePurple} fontSize="9.1" fontWeight="700" fontFamily="sans-serif">
+        • Mạng IoT kép: Cổng LAN giữ cố định cho PLC; Wi-Fi kết nối Internet chạy EdgeAccess2/M-IoT
+      </text>
+      <text x="398" y="606" fill={wireGreen} fontSize="9.1" fontWeight="700" fontFamily="sans-serif">
+        • T&amp;C từ xa: Hỗ trợ VPN Pass-through nạp sửa Logic S7-1200 qua TIA Portal mà không cần mở tủ
+      </text>
+      <rect x="398" y="616" width="456" height="28" rx="3" fill={isDark ? '#0f172a' : '#f1f5f9'} stroke={gridSub} />
+      <text x="626" y="634" textAnchor="middle" fill={textSub} fontSize="8.8" fontFamily="monospace">
+        USB Type-C (Nạp offline) · USB Host (Xuất báo cáo lưu lượng CSV ra USB)
+      </text>
+
+      {/* ==================== COLUMN 3: 5 HMI SCREENS & DB TAG MAP ==================== */}
+      <rect x="902" y="82" width="390" height="588" rx="5" fill={cardBg} stroke={wireAmber} strokeWidth="1.4" />
+      <rect x="902" y="82" width="390" height="28" rx="4" fill={isDark ? '#78350f' : '#d97706'} />
+      <text x="914" y="100" fill="#ffffff" fontSize="10.6" fontWeight="700" fontFamily="sans-serif">
+        C. KIẾN TRÚC 5 MÀN HÌNH &amp; THANH GHI MODBUS TCP
+      </text>
+
+      <text x="914" y="128" fill={wireBlue} fontSize="9.8" fontWeight="700" fontFamily="monospace">
+        1. CẤU TRÚC 05 MÀN HÌNH HMI (1024 × 600 px):
+      </text>
+      {[
+        { id: 'SCR-01', title: 'Tổng quan P&ID (T01A→T07B)', desc: 'Trạng thái bơm/khí, phao L/H/HH, FLOWTECH m³/h & m³/ng' },
+        { id: 'SCR-02', title: 'Điều khiển & Luân phiên Duty/Standby', desc: 'Chọn ưu tiên A/B, bật/tắt mềm (AUTO), tổng giờ chạy' },
+        { id: 'SCR-03', title: 'Cài đặt Timer & Eco Ban đêm', desc: 'Chu kỳ 8h (480p), AB04 Eco 45p/15p, trễ phao 3s, 52,8 m³' },
+        { id: 'SCR-04', title: 'Hóa chất, Điện năng & SEC (kWh/m³)', desc: 'Mức 4 bồn ChT01–04, P(kW)/kWh EM-3P, tối ưu Eco & Trend 24h' },
+        { id: 'SCR-05', title: 'Nhật ký Sự cố & IoT EdgeAccess2', desc: 'Lịch sử OL/PFR/HH/Hết HC, ACK còi, trạng thái Cloud' },
+      ].map((sc, idx) => {
+        const sy = 138 + idx * 48;
+        return (
+          <g key={sc.id}>
+            <rect x="914" y={sy} width="366" height="42" rx="3" fill={bg} stroke={gridSub} />
+            <rect x="920" y={sy + 7} width="52" height="26" rx="2" fill={isDark ? '#172554' : '#dbeafe'} />
+            <text x="946" y={sy + 24} textAnchor="middle" fill={wireBlue} fontSize="8.8" fontWeight="700" fontFamily="monospace">
+              {sc.id}
+            </text>
+            <text x="980" y={sy + 17} fill={textMain} fontSize="9.2" fontWeight="700" fontFamily="sans-serif">
+              {sc.title}
+            </text>
+            <text x="980" y={sy + 32} fill={textSub} fontSize="8.2" fontFamily="sans-serif">
+              {sc.desc}
+            </text>
+          </g>
+        );
+      })}
+
+      <line x1="914" y1="386" x2="1280" y2="386" stroke={gridSub} />
+      <text x="914" y="404" fill={wireGreen} fontSize="9.6" fontWeight="700" fontFamily="monospace">
+        2. BẢNG THANH GHI MODBUS TCP (DB14 · 40001–40026 &amp; 0x):
+      </text>
+      {[
+        { addr: '4x40001..06', type: 'REAL32', desc: 'FLOWTECH (ID 1): m³/h, m³/ng, m³ tổng (DB14.DBD0..8)' },
+        { addr: '4x40007..09', type: 'UINT16', desc: 'Trạng thái 18 động cơ, AUTO/MAN & 18 phao (DBW12..16)' },
+        { addr: '4x40010', type: 'UINT16', desc: 'Bit Alarm: E-STOP/PFR, OL Trip, Tràn HH, Cạn HC (DBW18)' },
+        { addr: '4x40011', type: 'UINT16', desc: 'Lệnh HMI R/W: Ưu tiên A/B, Start/Stop, ACK (DBW20)' },
+        { addr: '4x40012..16', type: 'INT/RL', desc: 'Timer 480p · Eco AB04 · Trễ 3s · 52,8 m³ (DBW22..DBD28)' },
+        { addr: '4x40017..24', type: 'REAL32', desc: 'Công tơ EM-3P (ID 2): kW, kWh, I_tb, cosφ (DBD32..44)' },
+        { addr: '4x40025..26', type: 'REAL32', desc: 'Suất tiêu hao điện SEC = kWh / m³ (DB14.DBD48)' },
+        { addr: '0x00001..02', type: 'BOOL', desc: 'Coil R/W: Start/Stop AUTO (M10.0) & ACK Còi (M10.1)' },
+      ].map((t, idx) => {
+        const ty = 414 + idx * 31;
+        return (
+          <g key={t.addr}>
+            <rect x="914" y={ty} width="366" height="27" rx="2" fill={bg} stroke={gridSub} />
+            <text x="920" y={ty + 17} fill={wireBlue} fontSize="8" fontWeight="700" fontFamily="monospace">
+              {t.addr}
+            </text>
+            <text x="984" y={ty + 17} fill={wireAmber} fontSize="7.6" fontWeight="700" fontFamily="monospace">
+              {t.type}
+            </text>
+            <text x="1022" y={ty + 17} fill={textSub} fontSize="7.7" fontFamily="sans-serif">
+              {t.desc}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* ==================== BOTTOM NOTES & TCVN TITLE BLOCK ==================== */}
+      <rect x="28" y="684" width="760" height="108" rx="4" fill={cardBg} stroke={gridSub} />
+      <text x="40" y="702" fill={textMain} fontSize="10.5" fontWeight="700" fontFamily="sans-serif">
+        QUY TRÌNH NGHIỆM THU ĐẤU NỐI &amp; KIỂM TRA TRUYỀN THÔNG HMI KAMAN KIH-G070-W ↔ S7-1200:
+      </text>
+      <text x="40" y="719" fill={textSub} fontSize="9.3" fontFamily="sans-serif">
+        1. Kiểm tra cực tính +24V / 0V và nối đất FG trước khi đóng cầu chì 2A; đo cách ly nhiễu cáp Cat6A STP &amp; LiYCY về thanh PE.
+      </text>
+      <text x="40" y="735" fill={textSub} fontSize="9.1" fontFamily="sans-serif">
+        2. Trên TIA Portal, xác nhận khối MB_SERVER mở LocalPort 502 (Unit ID 1) &amp; DB14 bỏ &quot;Optimized block access&quot; (Word Order ABCD).
+      </text>
+      <text x="40" y="751" fill={textSub} fontSize="9.3" fontFamily="sans-serif">
+        3. Kiểm tra bus RS485 CB 1241 đọc đúng FLOWTECH (ID 1, DB10) &amp; công tơ EM-3P (ID 2, DB14), tính chuẩn SEC (kWh/m³).
+      </text>
+      <text x="40" y="767" fill={textSub} fontSize="9.3" fontFamily="sans-serif">
+        4. Kết nối Wi-Fi TTTM trên KIH-G070-W, kiểm tra trạng thái Online trên EdgeAccess2 &amp; xác nhận thông báo Alarm về điện thoại.
+      </text>
+      <text x="40" y="783" fill={wireBlue} fontSize="9.2" fontWeight="600" fontFamily="monospace">
+        * Lưu ý: Khi tủ gạt sang MAN để test bơm/chỉnh van Bypass T&amp;C, HMI chỉ hiển thị trạng thái và KHÔNG can thiệp lệnh chạy tay.
+      </text>
+
+      <rect x="802" y="684" width="490" height="108" fill={cardBg} stroke={frameStroke} strokeWidth="1.5" />
+      <line x1="802" y1="712" x2="1292" y2="712" stroke={frameStroke} />
+      <line x1="802" y1="744" x2="1292" y2="744" stroke={frameStroke} />
+      <line x1="802" y1="768" x2="1292" y2="768" stroke={frameStroke} />
+      <line x1="1080" y1="744" x2="1080" y2="792" stroke={frameStroke} />
+      <text x="812" y="702" fill={textMain} fontSize="10.5" fontWeight="700" fontFamily="sans-serif">
+        DỰ ÁN: {PROJECT_INFO.projectName.toUpperCase()}
+      </text>
+      <text x="812" y="726" fill={textMain} fontSize="10" fontWeight="700" fontFamily="sans-serif">
+        HẠNG MỤC: IOT HMI KAMAN KIH-G070-W &amp; PLC S7-1200 (EP)
+      </text>
+      <text x="812" y="739" fill={textSub} fontSize="9.2" fontFamily="sans-serif">
+        Tên bản vẽ: Sơ đồ đấu nối, cài đặt &amp; ánh xạ Tag HMI ↔ PLC
+      </text>
+      <text x="812" y="760" fill={textSub} fontSize="9.2" fontFamily="sans-serif">
+        Đơn vị: {PROJECT_INFO.contractor}
+      </text>
+      <text x="812" y="784" fill={textSub} fontSize="9.2" fontFamily="monospace">
+        Tiêu chuẩn: IEC 61131-3 · Modbus TCP · Modbus RTU
+      </text>
+      <text x="1090" y="760" fill={wireBlue} fontSize="10" fontWeight="700" fontFamily="monospace">
+        SỐ HIỆU: {PROJECT_INFO.drawingCode}-HMI-04
+      </text>
+      <text x="1090" y="784" fill={textSub} fontSize="9.2" fontFamily="monospace">
+        TỶ LỆ: NTS · TỜ 04/06
+      </text>
+    </svg>
+  );
+};
+
 

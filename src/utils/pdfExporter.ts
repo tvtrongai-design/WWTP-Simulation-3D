@@ -11,6 +11,7 @@ import {
   ThemeMode,
   WATER_QUALITY_TABLE,
 } from '../data/wwtpData';
+import { BYPASS_CALIBRATION_SPECS } from '../data/boqAndProcessData';
 import { ANNOTATION_CATEGORIES } from '../types/annotations';
 import {
   DistanceMeasurement,
@@ -19,6 +20,17 @@ import {
 } from '../types/measurements';
 import { TechnicalReportExportParams, uint8ArrayToBase64 } from './htmlExporter';
 import { appendElectricalDrawingsToPdf } from './electricalPdfExporter';
+import {
+  AUDIT_SCENARIOS,
+  AuditStatus,
+  runIndependentProcessAudit,
+  runSupermarketStressMatrix,
+} from './independentProcessAudit';
+import {
+  DEFAULT_OPEX_CONFIG,
+  simulateDailyOpex,
+  simulateMonthlyAnnualOpex,
+} from './dynamicOpexCalculator';
 
 interface JsPDFWithAutoTable extends jsPDF {
   lastAutoTable?: {
@@ -126,6 +138,18 @@ function buildFileTimestamp(): string {
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
 }
 
+function auditStatusLabel(status: AuditStatus): string {
+  if (status === 'pass') return 'Đạt an toàn';
+  if (status === 'warning') return 'Lưu ý T&C';
+  return 'Cảnh báo';
+}
+
+function auditStatusColor(status: AuditStatus): [number, number, number] {
+  if (status === 'pass') return COLOR_EMERALD;
+  if (status === 'warning') return COLOR_AMBER;
+  return COLOR_RED;
+}
+
 export async function exportTechnicalReportPdf(
   params: TechnicalReportExportParams
 ): Promise<void> {
@@ -137,7 +161,18 @@ export async function exportTechnicalReportPdf(
     measurements,
     measureUnit,
     annotations,
+    auditScenario,
   } = params;
+
+  // Single authoritative final Peer-Review Report integrating Consultant Rev 12.11B clarifications
+  const activeScenario = auditScenario ?? AUDIT_SCENARIOS[0];
+  const auditReport = runIndependentProcessAudit(activeScenario);
+  const stressExisting = runSupermarketStressMatrix('existing-plant');
+  const stressUpgraded = runSupermarketStressMatrix('upgraded-media-grease');
+  const opexMonthly = simulateMonthlyAnnualOpex(DEFAULT_OPEX_CONFIG);
+  const opexPeakDay = simulateDailyOpex(DEFAULT_OPEX_CONFIG, 'design-rev1211b', false);
+  const passWqCount = auditReport.waterQualityComparison.filter((w) => w.status === 'pass').length;
+  const totalWqCount = auditReport.waterQualityComparison.length;
 
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -156,7 +191,7 @@ export async function exportTechnicalReportPdf(
   }
 
   doc.setProperties({
-    title: `Báo cáo kỹ thuật HTXLNT 52,8 m³/ngày · ${PROJECT_INFO.drawingCode}`,
+    title: `Hồ sơ Thiết kế Công nghệ & Báo cáo Thẩm tra Độc lập · ${PROJECT_INFO.drawingCode}`,
     subject: `${PROJECT_INFO.itemName} - ${PROJECT_INFO.projectName}`,
     author: PROJECT_INFO.contractor,
     creator: 'Hệ thống mô phỏng BIM/P&ID 3D HTXLNT',
@@ -225,28 +260,32 @@ export async function exportTechnicalReportPdf(
   doc.rect(0, bannerHeight, pageWidth, 1.4, 'F');
 
   // Left title stack
-  setFont('bold', 7.5, [125, 211, 252]);
-  doc.text(`HỒ SƠ KỸ THUẬT & NGHIỆM THU MÔ HÌNH 3D · MÃ ${PROJECT_INFO.drawingCode}`, marginX, 8.5);
+  setFont('bold', 7.3, [125, 211, 252]);
+  doc.text(
+    `HỒ SƠ THIẾT KẾ CÔNG NGHỆ & BÁO CÁO THẨM TRA ĐỘC LẬP · MÃ ${PROJECT_INFO.drawingCode}`,
+    marginX,
+    8.5
+  );
 
-  setFont('bold', 13.5, [255, 255, 255]);
+  setFont('bold', 13.0, [255, 255, 255]);
   doc.text('HỆ THỐNG XỬ LÝ NƯỚC THẢI SINH HOẠT 52,8 m³/NGÀY', marginX, 15.8);
 
-  setFont('normal', 8.2, [203, 213, 225]);
+  setFont('normal', 8.1, [203, 213, 225]);
   doc.text(
     `${PROJECT_INFO.projectName} · ${PROJECT_INFO.address}`,
     marginX,
     21.8
   );
 
-  setFont('normal', 7.3, [148, 163, 184]);
+  setFont('normal', 7.2, [148, 163, 184]);
   doc.text(
-    `Xuất báo cáo lúc: ${exportedAtLabel} · Hồ sơ kỹ thuật ${PROJECT_INFO.drawingCode}`,
+    `Thuyết minh thiết kế hoàn chỉnh & Báo cáo thẩm tra độc lập · Xuất lúc: ${exportedAtLabel}`,
     marginX,
     26.4
   );
 
   // Right compliance badge
-  const badgeW = 41;
+  const badgeW = 43;
   const badgeH = 12.5;
   const badgeX = pageWidth - marginX - badgeW;
   const badgeY = 7.5;
@@ -254,10 +293,12 @@ export async function exportTechnicalReportPdf(
   doc.setDrawColor(16, 185, 129);
   doc.setLineWidth(0.3);
   doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1.8, 1.8, 'FD');
-  setFont('bold', 7.3, [167, 243, 208]);
+  setFont('bold', 7.1, [167, 243, 208]);
   doc.text('QCVN 14:2025/BTNMT', badgeX + badgeW / 2, badgeY + 5, { align: 'center' });
-  setFont('bold', 8.5, [255, 255, 255]);
-  doc.text('ĐẠT CHUẨN CỘT A', badgeX + badgeW / 2, badgeY + 9.8, { align: 'center' });
+  setFont('bold', 8.2, [255, 255, 255]);
+  doc.text(`ĐẠT ${passWqCount}/${totalWqCount} CỘT A`, badgeX + badgeW / 2, badgeY + 9.8, {
+    align: 'center',
+  });
 
   y = bannerHeight + 6.5;
 
@@ -323,27 +364,27 @@ export async function exportTechnicalReportPdf(
     accent: [number, number, number];
   }[] = [
     {
+      label: 'THẨM TRA ĐỘC LẬP',
+      value: `${auditReport.summary.passCount}/${auditReport.auditChecks.length} Hạng mục Đạt`,
+      sub: `QCVN Cột A: ${passWqCount}/${totalWqCount} chỉ tiêu`,
+      accent: COLOR_EMERALD,
+    },
+    {
       label: 'CÔNG SUẤT THIẾT KẾ',
       value: '52,8 m³/ngày',
       sub: 'Qxl = 2,20 m³/h (24/24h)',
       accent: COLOR_SKY,
     },
     {
-      label: 'CHUẨN NƯỚC & KHÍ MÙI',
-      value: 'QCVN 14 Cột A',
-      sub: `Khí: ${PROJECT_INFO.odorStandard}`,
-      accent: COLOR_EMERALD,
-    },
-    {
-      label: 'ĐIỆN NĂNG (BỎ WP03)',
-      value: `${PROJECT_INFO.totalPowerKwh.toFixed(2).replace('.', ',')} kWh/ng`,
-      sub: `Tiết kiệm ${PROJECT_INFO.savedPowerWP03.toFixed(2).replace('.', ',')} kWh/ngày`,
+      label: 'OPEX ĐỘNG (30 NGÀY)',
+      value: `${(opexMonthly.monthlyTotalVnd / 1_000_000).toFixed(2).replace('.', ',')} tr/th`,
+      sub: `BQ ${Math.round(opexMonthly.blendedVndM3).toLocaleString('vi-VN')} đ/m³ (EVN 3 giá)`,
       accent: COLOR_NAVY,
     },
     {
-      label: 'ĐO 3D & HÓA CHẤT',
+      label: 'ĐO 3D & GHI CHÚ',
       value: `${measurements.length} đo · ${annotations.length} ghim`,
-      sub: `HC: ${PROJECT_INFO.totalChemVnd.toLocaleString('vi-VN')} đ/ngày`,
+      sub: `Bỏ WP03: -${PROJECT_INFO.savedPowerWP03.toFixed(2).replace('.', ',')} kWh/ng`,
       accent: COLOR_TEAL,
     },
   ];
@@ -361,20 +402,249 @@ export async function exportTechnicalReportPdf(
     setFont('bold', 6.3, COLOR_MUTED);
     doc.text(card.label, cx + 2.6, y + 5.2);
 
-    setFont('bold', 9.2, card.accent);
+    setFont('bold', 8.9, card.accent);
     doc.text(card.value, cx + 2.6, y + 10.4);
 
-    setFont('normal', 6.4, COLOR_SLATE);
+    setFont('normal', 6.3, COLOR_SLATE);
     doc.text(card.sub, cx + 2.6, y + 14.3);
   });
 
   y += kpiH + 6.5;
 
   // =========================================================================
-  // SECTION 02: 3D MODEL SCREENSHOT & PIPE COLOR LEGEND
+  // SECTION 02: UNIFIED FINAL PEER-REVIEW REPORT (INTEGRATING REV 12.11B CLARIFICATIONS)
   // =========================================================================
   drawSectionHeader(
     '02',
+    'Báo Cáo Thẩm Tra Độc Lập — Ghi Nhận Thuyết Minh TVTK & Lưu Ý T&C / Vận Hành',
+    `${auditReport.summary.passCount}/${auditReport.auditChecks.length} Đạt · QCVN 14 Cột A`,
+    COLOR_EMERALD
+  );
+
+  // Executive Verdict Summary Box (single clean multi-row block)
+  const drawVerdictBox = (
+    title: string,
+    bodyText: string,
+    bgColor: [number, number, number],
+    borderColor: [number, number, number],
+    titleColor: [number, number, number]
+  ) => {
+    setFont('normal', 7.2, COLOR_NAVY);
+    const wrapped = doc.splitTextToSize(bodyText, contentWidth - 7);
+    const boxH = 6.2 + wrapped.length * 3.55 + 2.5;
+    ensureSpace(boxH + 2.5);
+    doc.setFillColor(bgColor[0], bgColor[1], bgColor[2]);
+    doc.setDrawColor(borderColor[0], borderColor[1], borderColor[2]);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(marginX, y, contentWidth, boxH, 1.4, 1.4, 'FD');
+
+    setFont('bold', 7.4, titleColor);
+    doc.text(title, marginX + 3.5, y + 4.8);
+    setFont('normal', 7.1, COLOR_NAVY);
+    doc.text(wrapped, marginX + 3.5, y + 8.6);
+    y += boxH + 2.4;
+  };
+
+  drawVerdictBox(
+    `Kết luận tổng thể thẩm tra (${activeScenario.scenarioLabel})`,
+    auditReport.summary.headline,
+    COLOR_EMERALD_SOFT,
+    [167, 243, 208],
+    COLOR_EMERALD
+  );
+  drawVerdictBox(
+    '1. Đánh giá kết cấu cụm bể & năng lực sinh học (T01–T07B)',
+    auditReport.summary.structuralVerdict,
+    COLOR_SURFACE,
+    COLOR_BORDER,
+    COLOR_NAVY
+  );
+  drawVerdictBox(
+    '2. Kết luận khung hóa chất 2 cấp & điều kiện nghiệm thu T&C',
+    auditReport.summary.chemicalVerdict,
+    COLOR_SURFACE,
+    COLOR_BORDER,
+    COLOR_NAVY
+  );
+
+  y += 1.5;
+  ensureSpace(22);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('2.1. Ghi nhận Thuyết minh TVTK & Ý kiến thẩm tra, lưu ý T&C / vận hành (KT-01 → KT-08)', marginX, y + 3);
+  y += 5;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 16 },
+    head: [[
+      'Mã',
+      'Hạng mục thẩm tra',
+      'Thuyết minh & Dự trù TVTK',
+      'Kiểm chứng độc lập & Ngưỡng',
+      'KQ',
+      'Ý kiến thẩm tra, đề xuất & Lưu ý T&C / vận hành',
+    ]],
+    body: auditReport.auditChecks.map((c) => [
+      c.code,
+      `${c.item}\n(${c.category})`,
+      c.consultantClaim,
+      `${c.independentResult}\nNgưỡng: ${c.standardRange}`,
+      auditStatusLabel(c.status),
+      `${c.finding}\n→ T&C: ${c.recommendation}`,
+    ]),
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 6.4,
+      cellPadding: 1.7,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.16,
+      valign: 'top',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_NAVY,
+      textColor: [255, 255, 255],
+      fontSize: 6.5,
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 13, fontStyle: 'bold', textColor: COLOR_SKY, halign: 'center' },
+      1: { cellWidth: 28, fontStyle: 'bold' },
+      2: { cellWidth: 44 },
+      3: { cellWidth: 34 },
+      4: { cellWidth: 15, halign: 'center', fontStyle: 'bold' },
+      5: { cellWidth: 50 },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 4) {
+        const chk = auditReport.auditChecks[data.row.index];
+        if (chk) data.cell.styles.textColor = auditStatusColor(chk.status);
+      }
+    },
+  });
+
+  y = (doc.lastAutoTable?.finalY ?? y) + 5.5;
+  ensureSpace(22);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('2.2. Đối chiếu chất lượng nước đầu ra QCVN 14:2025/BTNMT Cột A (08 chỉ tiêu — gồm FOG)', marginX, y + 3);
+  y += 5;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 16 },
+    head: [[
+      'Chỉ tiêu (ĐVT)',
+      'Đầu vào',
+      'TVTK',
+      'Độc lập',
+      'Cột A',
+      'KQ',
+      'Ghi nhận & Nhận xét thẩm tra, lưu ý vận hành',
+    ]],
+    body: auditReport.waterQualityComparison.map((w) => [
+      `${w.parameter} (${w.unit})`,
+      w.inlet,
+      w.consultantOut,
+      w.independentOut,
+      w.qcvnLimit,
+      auditStatusLabel(w.status),
+      w.auditComment,
+    ]),
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 6.6,
+      cellPadding: 1.7,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.16,
+      valign: 'top',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_EMERALD,
+      textColor: [255, 255, 255],
+      fontSize: 6.7,
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 32, fontStyle: 'bold' },
+      1: { cellWidth: 16, halign: 'right' },
+      2: { cellWidth: 18, halign: 'right' },
+      3: { cellWidth: 18, halign: 'right', fontStyle: 'bold', textColor: COLOR_SKY, fillColor: COLOR_SKY_SOFT },
+      4: { cellWidth: 16, halign: 'right', fontStyle: 'bold', textColor: COLOR_EMERALD, fillColor: COLOR_EMERALD_SOFT },
+      5: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
+      6: { cellWidth: 68 },
+    },
+    didParseCell: (data) => {
+      if (data.section === 'body' && data.column.index === 5) {
+        const wq = auditReport.waterQualityComparison[data.row.index];
+        if (wq) data.cell.styles.textColor = auditStatusColor(wq.status);
+      }
+    },
+  });
+
+  y = (doc.lastAutoTable?.finalY ?? y) + 5.5;
+  ensureSpace(22);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('2.3. Mô phỏng biên chịu tải thực tế siêu thị sơ chế thịt, cá, hải sản (COD 600 → 850 mg/L)', marginX, y + 3);
+  y += 5;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 16 },
+    head: [[
+      'Mức tải siêu thị & Bối cảnh',
+      'Đầu vào (mg/L)',
+      'Hiện hữu (5,8 m³ MBBR · AB04)',
+      'Nâng cấp không đập bể (7,6 m³ + Tách mỡ)',
+    ]],
+    body: stressExisting.map((ex, idx) => {
+      const up = stressUpgraded[idx];
+      return [
+        `${ex.tier.label}\n${ex.tier.context}`,
+        `COD ${ex.tier.codIn} · BOD ${ex.tier.bodIn}\nNH₄ ${ex.tier.nh4In} · TP ${ex.tier.tpIn} · FOG ${ex.tier.fogIn}`,
+        `NH₄ ${ex.nh4Eff.toFixed(1).replace('.', ',')} · TN ${ex.tnEff.toFixed(1).replace('.', ',')} · TP ${ex.tpEff.toFixed(1).replace('.', ',')}\nFOG ${ex.fogEff.toFixed(1).replace('.', ',')} · Khí ${ex.blowerLoadPct.toFixed(0)}% → ${auditStatusLabel(ex.overallStatus)}`,
+        `NH₄ ${up.nh4Eff.toFixed(1).replace('.', ',')} · TN ${up.tnEff.toFixed(1).replace('.', ',')} · TP ${up.tpEff.toFixed(1).replace('.', ',')}\nFOG ${up.fogEff.toFixed(1).replace('.', ',')} · Khí ${up.blowerLoadPct.toFixed(0)}% → ${auditStatusLabel(up.overallStatus)}`,
+      ];
+    }),
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 6.5,
+      cellPadding: 1.7,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.16,
+      valign: 'top',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_SLATE,
+      textColor: [255, 255, 255],
+      fontSize: 6.6,
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 42, fontStyle: 'bold' },
+      1: { cellWidth: 40 },
+      2: { cellWidth: 51 },
+      3: { cellWidth: 51 },
+    },
+  });
+
+  y = (doc.lastAutoTable?.finalY ?? y) + 7;
+
+  // =========================================================================
+  // SECTION 03: 3D MODEL SCREENSHOT & PIPE COLOR LEGEND
+  // =========================================================================
+  drawSectionHeader(
+    '03',
     'Ảnh Chụp Hiện Trạng Mô Hình 3D',
     `${activePresetLabel} · ${CONCRETE_MODE_LABELS[concreteMode]} · ${THEME_LABELS[theme]}`
   );
@@ -464,11 +734,11 @@ export async function exportTechnicalReportPdf(
   y += legendBoxH + 6.5;
 
   // =========================================================================
-  // SECTION 03: 3D MEASUREMENT STATISTICS & DETAILED TABLE
+  // SECTION 04: 3D MEASUREMENT STATISTICS & DETAILED TABLE
   // =========================================================================
   const measureStats = computeMeasurementSummary(measurements);
   drawSectionHeader(
-    '03',
+    '04',
     'Bảng Thống Kê Kết Quả Đo Khoảng Cách 3D',
     `Tổng số: ${measurements.length} phép đo · Đơn vị: ${measureUnit}`,
     COLOR_TEAL
@@ -596,12 +866,12 @@ export async function exportTechnicalReportPdf(
   }
 
   // =========================================================================
-  // SECTION 04: 3D FIELD ANNOTATIONS
+  // SECTION 05: 3D FIELD ANNOTATIONS
   // =========================================================================
   const openCount = annotations.filter((a) => !a.resolved).length;
   const resolvedCount = annotations.length - openCount;
   drawSectionHeader(
-    '04',
+    '05',
     'Danh Sách Ghim Ghi Chú Hiện Trường 3D',
     `Tổng: ${annotations.length} ghim (${openCount} đang mở · ${resolvedCount} đã xử lý)`
   );
@@ -678,11 +948,11 @@ export async function exportTechnicalReportPdf(
   }
 
   // =========================================================================
-  // SECTION 05: 9-TANK HYDRAULIC STAIRCASE & SPECIFICATIONS
+  // SECTION 06: 9-TANK HYDRAULIC STAIRCASE & SPECIFICATIONS
   // =========================================================================
   drawSectionHeader(
-    '05',
-    'Bậc Thang Thủy Lực (WL) & Thông Số 9 Ngăn Bể',
+    '06',
+    'Bậc Thang Thủy Lực (WL), Thông Số 9 Ngăn Bể & Diễn Biến Từng Công Đoạn',
     'Tự chảy tràn T03 (2,95m) → T04 (2,90m) → T05 (2,80m)'
   );
 
@@ -741,7 +1011,7 @@ export async function exportTechnicalReportPdf(
     head: [['Mã bể', 'Chức năng & Ghi chú thủy lực', 'Dài × Rộng (mm)', 'WL (m)', 'Thể tích', 'HRT']],
     body: TANKS.map((t) => [
       t.code,
-      `${t.name}${t.isUpdated1211 ? ' [Cập nhật 12.11]' : ''}\n${t.hydraulicsNote}`,
+      `${t.name}${t.isUpdated1211 ? ' [Tự chảy T03→T04]' : ''}\n${t.hydraulicsNote}`,
       `${t.lengthMm.toLocaleString('vi-VN')} × ${t.widthMm.toLocaleString('vi-VN')}`,
       `${t.wlM.toFixed(2)} m`,
       `${t.volumeM3.toFixed(2)} m³`,
@@ -794,15 +1064,11 @@ export async function exportTechnicalReportPdf(
 
   y = (doc.lastAutoTable?.finalY ?? y) + 7;
 
-  // =========================================================================
-  // SECTION 06: WATER QUALITY & QCVN 14:2025/BTNMT (COL A)
-  // =========================================================================
-  drawSectionHeader(
-    '06',
-    'Cân Bằng Vật Chất & Cam Kết QCVN 14:2025/BTNMT (Cột A)',
-    'Đạt 100% chỉ tiêu Cột A',
-    COLOR_EMERALD
-  );
+  // Stage-by-stage water quality table (Table 4.3)
+  ensureSpace(24);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('6.1. Diễn biến chất lượng nước qua từng ngăn bể (Bảng 4.3 — Thuyết minh Thiết kế)', marginX, y + 3);
+  y += 5;
 
   autoTable(doc, {
     startY: y,
@@ -860,12 +1126,12 @@ export async function exportTechnicalReportPdf(
   y = (doc.lastAutoTable?.finalY ?? y) + 7;
 
   // =========================================================================
-  // SECTION 07: MAIN EQUIPMENT & OPEX (POWER + CHEMICALS)
+  // SECTION 07: MAIN EQUIPMENT, DYNAMIC 24H OPEX & BYPASS T&C SPECS
   // =========================================================================
   drawSectionHeader(
     '07',
-    'Danh Mục Thiết Bị Chính & Dự Toán Vận Hành (OPEX)',
-    `Điện: ${PROJECT_INFO.totalPowerKwh.toFixed(2).replace('.', ',')} kWh/ng · Hóa chất: ${PROJECT_INFO.totalChemVnd.toLocaleString('vi-VN')} đ/ng`
+    'Thiết Bị Chính, Dự Toán OPEX Động 24h & Quy Trình Bypass T&C',
+    `OPEX động: ${Math.round(opexMonthly.monthlyTotalVnd).toLocaleString('vi-VN')} đ/th · ${Math.round(opexMonthly.blendedVndM3).toLocaleString('vi-VN')} đ/m³`
   );
 
   autoTable(doc, {
@@ -910,10 +1176,123 @@ export async function exportTechnicalReportPdf(
 
   y = (doc.lastAutoTable?.finalY ?? y) + 5.5;
 
-  // Electrical Power Table
+  // 7.1 Dynamic 24h Load-Based OPEX Summary (30-day blended mix)
   ensureSpace(24);
-  setFont('bold', 8.5, COLOR_NAVY);
-  doc.text('7.1. Điện năng tiêu thụ hằng ngày (Đã tối ưu bỏ bơm WP03-A/B)', marginX, y + 3);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('7.1. Dự toán chi phí vận hành động 24h (30 ngày · EVN KD Trung áp 01/11/2026: 2.829/1.577/4.924 đ + 8% VAT)', marginX, y + 3);
+  y += 5;
+
+  const fmtVndPdf = (v: number) => Math.round(v).toLocaleString('vi-VN');
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 16 },
+    head: [[
+      'Nhóm ngày vận hành',
+      'Ngày',
+      'Q (m³/ng)',
+      'kWh/ng',
+      'Tiền điện/ng',
+      'Hóa chất/ng',
+      'Tổng OPEX/ng',
+      'Suất (đ/m³)',
+    ]],
+    body: [
+      [
+        'Ngày thường (T2–T5)',
+        String(DEFAULT_OPEX_CONFIG.monthlyMix.weekdayDays),
+        opexMonthly.weekdayResult.totals.flowM3Day.toFixed(1).replace('.', ','),
+        opexMonthly.weekdayResult.totals.totalKwhDay.toFixed(1).replace('.', ','),
+        `${fmtVndPdf(opexMonthly.weekdayResult.totals.elecCostVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.weekdayResult.totals.chemCostVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.weekdayResult.totals.totalOpexVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.weekdayResult.totals.totalOpexVndM3)} đ`,
+      ],
+      [
+        'Cuối tuần (T6–CN)',
+        String(DEFAULT_OPEX_CONFIG.monthlyMix.weekendDays),
+        opexMonthly.weekendResult.totals.flowM3Day.toFixed(1).replace('.', ','),
+        opexMonthly.weekendResult.totals.totalKwhDay.toFixed(1).replace('.', ','),
+        `${fmtVndPdf(opexMonthly.weekendResult.totals.elecCostVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.weekendResult.totals.chemCostVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.weekendResult.totals.totalOpexVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.weekendResult.totals.totalOpexVndM3)} đ`,
+      ],
+      [
+        'Lễ / Cao điểm Siêu thị',
+        String(DEFAULT_OPEX_CONFIG.monthlyMix.holidayDays),
+        opexMonthly.holidayResult.totals.flowM3Day.toFixed(1).replace('.', ','),
+        opexMonthly.holidayResult.totals.totalKwhDay.toFixed(1).replace('.', ','),
+        `${fmtVndPdf(opexMonthly.holidayResult.totals.elecCostVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.holidayResult.totals.chemCostVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.holidayResult.totals.totalOpexVndDay)} đ`,
+        `${fmtVndPdf(opexMonthly.holidayResult.totals.totalOpexVndM3)} đ`,
+      ],
+      [
+        'Ngày thiết kế đỉnh 52,8 m³',
+        '—',
+        opexPeakDay.totals.flowM3Day.toFixed(1).replace('.', ','),
+        opexPeakDay.totals.totalKwhDay.toFixed(1).replace('.', ','),
+        `${fmtVndPdf(opexPeakDay.totals.elecCostVndDay)} đ`,
+        `${fmtVndPdf(opexPeakDay.totals.chemCostVndDay)} đ`,
+        `${fmtVndPdf(opexPeakDay.totals.totalOpexVndDay)} đ`,
+        `${fmtVndPdf(opexPeakDay.totals.totalOpexVndM3)} đ`,
+      ],
+    ],
+    foot: [[
+      'TỔNG THÁNG THỰC TẾ (30 NGÀY)',
+      '30',
+      `${opexMonthly.monthlyFlowM3.toFixed(0)} m³`,
+      `${opexMonthly.monthlyKwh.toFixed(0)}`,
+      `${fmtVndPdf(opexMonthly.monthlyElecVnd)} đ`,
+      `${fmtVndPdf(opexMonthly.monthlyChemVnd)} đ`,
+      `${fmtVndPdf(opexMonthly.monthlyTotalVnd)} đ`,
+      `${fmtVndPdf(opexMonthly.blendedVndM3)} đ`,
+    ]],
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 6.7,
+      cellPadding: 1.7,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.16,
+      halign: 'right',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_NAVY,
+      textColor: [255, 255, 255],
+      fontSize: 6.7,
+      halign: 'right',
+    },
+    footStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_SKY_SOFT,
+      textColor: COLOR_NAVY,
+      fontSize: 6.7,
+      halign: 'right',
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 46, halign: 'left', fontStyle: 'bold' },
+      1: { cellWidth: 12 },
+      2: { cellWidth: 16 },
+      3: { cellWidth: 16 },
+      4: { cellWidth: 24 },
+      5: { cellWidth: 22 },
+      6: { cellWidth: 26, fontStyle: 'bold' },
+      7: { cellWidth: 22 },
+    },
+  });
+
+  y = (doc.lastAutoTable?.finalY ?? y) + 5.5;
+
+  // Electrical Power Table (Baseline Table 5.2)
+  ensureSpace(24);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('7.2. Bảng điện năng định mức tĩnh đối chiếu (Bảng 5.2 — Đã bỏ bơm WP03-A/B)', marginX, y + 3);
   y += 5;
 
   autoTable(doc, {
@@ -979,8 +1358,8 @@ export async function exportTechnicalReportPdf(
 
   // Chemical Cost Table
   ensureSpace(24);
-  setFont('bold', 8.5, COLOR_NAVY);
-  doc.text('7.2. Dự toán chi phí 04 hệ hóa chất vận hành hằng ngày', marginX, y + 3);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('7.3. Khung hóa chất Cấp 1 đối chiếu (Bảng 5.3 — Vận hành bình quân)', marginX, y + 3);
   y += 5;
 
   autoTable(doc, {
@@ -1045,6 +1424,52 @@ export async function exportTechnicalReportPdf(
     },
   });
 
+  y = (doc.lastAutoTable?.finalY ?? y) + 5.5;
+
+  // 7.4 Bypass Calibration T&C Table
+  ensureSpace(24);
+  setFont('bold', 8.3, COLOR_NAVY);
+  doc.text('7.4. Quy trình cân chỉnh lưu lượng nhánh Bypass DOL & Khóa T&C', marginX, y + 3);
+  y += 5;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 16 },
+    head: [['Mã', 'Thiết bị & Khởi động', 'Q chốt T&C', 'Cơ cấu Bypass / Tiết lưu', 'Quy trình cân chỉnh & nghiệm thu T&C']],
+    body: BYPASS_CALIBRATION_SPECS.map((b) => [
+      b.pumpCode,
+      `${b.tankName}\n(${b.powerKw} · ${b.starterType})`,
+      b.targetDesignQ,
+      b.bypassPipe,
+      b.tcProcedure,
+    ]),
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 6.4,
+      cellPadding: 1.7,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.16,
+      valign: 'top',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_SLATE,
+      textColor: [255, 255, 255],
+      fontSize: 6.5,
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 20, fontStyle: 'bold', textColor: COLOR_SKY },
+      1: { cellWidth: 36, fontStyle: 'bold' },
+      2: { cellWidth: 28 },
+      3: { cellWidth: 32 },
+      4: { cellWidth: 68 },
+    },
+  });
+
   // =========================================================================
   // SECTION 08 (A4 LANDSCAPE): ELECTRICAL SINGLE-LINE DIAGRAM & PLC DRAWINGS
   // =========================================================================
@@ -1069,7 +1494,7 @@ export async function exportTechnicalReportPdf(
         9.5
       );
       setFont('normal', 7.0, COLOR_MUTED);
-      doc.text('Báo Cáo Kỹ Thuật & Bộ Bản Vẽ Sơ Đồ 1 Sợi', pw - pageMarginX, 9.5, {
+      doc.text('Hồ Sơ Thiết Kế Công Nghệ & Báo Cáo Thẩm Tra Độc Lập', pw - pageMarginX, 9.5, {
         align: 'right',
       });
 

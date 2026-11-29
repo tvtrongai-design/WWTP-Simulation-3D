@@ -207,8 +207,8 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
                     : 'bg-sky-50 border-sky-200 text-sky-900'
                 }`}
               >
-                Cập nhật thuyết minh 12.11: Đã lược bỏ bơm WP03-A/B, chuyển sang tự chảy tràn ống
-                PVC D114/D140 sang T04 (tiết kiệm 9,60 kWh/ngày).
+                Thiết kế tự chảy tràn thủy lực: Lược bỏ bơm WP03-A/B, dẫn tràn qua ống PVC D114/D140
+                sang T04 (tiết kiệm 9,60 kWh/ngày).
               </div>
             )}
 

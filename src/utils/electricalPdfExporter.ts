@@ -5,12 +5,23 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PROJECT_INFO } from '../data/wwtpData';
 import {
+  KamanHmiWiringSvg,
   PLC_IO_LIST,
   POWER_FEEDERS_TABLE,
   PlcArchitectureSvg,
   PlcWiringSchematicSvg,
   SingleLineDiagramSvg,
 } from '../components/ElectricalSingleLineSvg';
+import {
+  KamanHmiHardwareWiringSvg,
+  PlcS71200HardwareWiringSvg,
+} from '../components/HardwareWiringDetailSvgs';
+import {
+  KAMAN_NETWORK_PARAMS,
+  KAMAN_WIRING_TERMINALS,
+  PLC_HMI_TAG_MAP,
+  SYSTEM_SETUP_STEPS,
+} from '../data/kamanHmiConfigData';
 import { uint8ArrayToBase64 } from './htmlExporter';
 
 interface JsPDFWithAutoTable extends jsPDF {
@@ -55,14 +66,14 @@ function loadUnicodeFonts(): Promise<CachedUnicodeFonts | null> {
 }
 
 /**
- * Renders any pure light-mode React SVG drawing component offscreen into a crisp
- * 2x high-DPI PNG data URL suitable for embedding directly into an A4 Landscape PDF page.
+ * Renders any pure light-mode React SVG drawing component offscreen into an ultra-crisp
+ * high-DPI PNG data URL suitable for embedding onto an ISO A2 Landscape (594 × 420 mm) PDF sheet.
  */
 async function renderReactSvgToPngDataUrl(
   element: React.ReactElement,
   widthPx: number,
   heightPx: number,
-  scale = 2
+  scale = 5
 ): Promise<string> {
   const host = document.createElement('div');
   host.style.position = 'fixed';
@@ -87,6 +98,8 @@ async function renderReactSvgToPngDataUrl(
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     clone.setAttribute('width', String(widthPx));
     clone.setAttribute('height', String(heightPx));
+    clone.setAttribute('shape-rendering', 'geometricPrecision');
+    clone.setAttribute('text-rendering', 'geometricPrecision');
     serializedSvg = new XMLSerializer().serializeToString(clone);
   } finally {
     root.unmount();
@@ -106,17 +119,27 @@ async function renderReactSvgToPngDataUrl(
       image.src = blobUrl;
     });
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(widthPx * scale);
-    canvas.height = Math.round(heightPx * scale);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Trình duyệt không hỗ trợ Canvas 2D để kết xuất bản vẽ PDF.');
+    const renderAtScale = (targetScale: number): string => {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(widthPx * targetScale);
+      canvas.height = Math.round(heightPx * targetScale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Trình duyệt không hỗ trợ Canvas 2D để kết xuất bản vẽ PDF.');
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png');
+    };
+
+    try {
+      return renderAtScale(scale);
+    } catch {
+      return renderAtScale(Math.min(scale, 3.5));
     }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/png');
   } finally {
     URL.revokeObjectURL(blobUrl);
   }
@@ -132,25 +155,25 @@ function addFullSheetLandscapePage(
   isFirstPageOfStandalone = false
 ) {
   if (!isFirstPageOfStandalone) {
-    doc.addPage('a4', 'landscape');
+    doc.addPage('a2', 'landscape');
   }
 
-  const pageW = doc.internal.pageSize.getWidth(); // 297 mm
-  const pageH = doc.internal.pageSize.getHeight(); // 210 mm
-  const marginX = 9;
-  const topY = 14.5;
-  const bottomMargin = 13;
+  const pageW = doc.internal.pageSize.getWidth(); // 594 mm (ISO A2 Landscape)
+  const pageH = doc.internal.pageSize.getHeight(); // 420 mm (ISO A2 Landscape)
+  const marginX = 14;
+  const topY = 18;
+  const bottomMargin = 15;
 
-  // Compact top bar for each CAD sheet
+  // Crisp top bar for each A2 CAD sheet
   doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(11);
   doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
-  doc.text(`${sheetCode} · ${sheetTitle}`, marginX, 10);
+  doc.text(`${sheetCode} · ${sheetTitle}`, marginX, 12.5);
 
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(7.5);
+  doc.setFontSize(9.5);
   doc.setTextColor(COLOR_MUTED[0], COLOR_MUTED[1], COLOR_MUTED[2]);
-  doc.text(`HTXLNT 52,8 m³/ngày · Khổ A4 ngang · 100% DOL (0% VFD)`, pageW - marginX, 10, {
+  doc.text(`HTXLNT 52,8 m³/ngày · Khổ A2 ngang (594×420 mm) · 100% DOL (0% VFD)`, pageW - marginX, 12.5, {
     align: 'right',
   });
 
@@ -165,37 +188,56 @@ function addFullSheetLandscapePage(
   const drawX = marginX + (availW - drawW) / 2;
   const drawY = topY + (availH - drawH) / 2;
 
-  doc.addImage(pngDataUrl, 'PNG', drawX, drawY, drawW, drawH, undefined, 'FAST');
+  doc.addImage(pngDataUrl, 'PNG', drawX, drawY, drawW, drawH, undefined, 'MEDIUM');
 }
 
 /**
- * Appends the complete 3-sheet Electrical & PLC Drawing Set (A4 Landscape) +
- * 12-Feeder Power/Cable Schedule + PLC I/O Schedule into an existing jsPDF document.
+ * Appends the complete 6-sheet Electrical, PLC & IoT HMI Drawing Set (A2 Landscape) +
+ * 12-Feeder Power/Cable Schedule + PLC I/O Schedule + Kaman KIH-G070-W Setup & Tag Appendix (A4 Landscape)
+ * into an existing jsPDF document.
  */
 export async function appendElectricalDrawingsToPdf(
   doc: JsPDFWithAutoTable,
   fontFamily: string,
   startOnExistingFirstPage = false
 ): Promise<void> {
-  // Rasterize all 3 light-mode CAD drawings in crisp 2x resolution
-  const [sldPng, wiringPng, archPng] = await Promise.all([
+  // Rasterize all 6 light-mode CAD drawings at 5x high-DPI resolution for razor-sharp A2 printing
+  const [sldPng, wiringPng, archPng, hmiPng, plcDetailPng, hmiDetailPng] = await Promise.all([
     renderReactSvgToPngDataUrl(
       React.createElement(SingleLineDiagramSvg, { theme: 'light-bim' }),
       1320,
       820,
-      2
+      5
     ),
     renderReactSvgToPngDataUrl(
       React.createElement(PlcWiringSchematicSvg, { theme: 'light-bim' }),
       1320,
       820,
-      2
+      5
     ),
     renderReactSvgToPngDataUrl(
       React.createElement(PlcArchitectureSvg, { theme: 'light-bim' }),
       1180,
       710,
-      2
+      5
+    ),
+    renderReactSvgToPngDataUrl(
+      React.createElement(KamanHmiWiringSvg, { theme: 'light-bim' }),
+      1320,
+      820,
+      5
+    ),
+    renderReactSvgToPngDataUrl(
+      React.createElement(PlcS71200HardwareWiringSvg, { theme: 'light-bim' }),
+      1320,
+      820,
+      5
+    ),
+    renderReactSvgToPngDataUrl(
+      React.createElement(KamanHmiHardwareWiringSvg, { theme: 'light-bim' }),
+      1320,
+      820,
+      5
     ),
   ]);
 
@@ -229,6 +271,39 @@ export async function appendElectricalDrawingsToPdf(
     1180 / 710,
     `${PROJECT_INFO.drawingCode}-PLC-03`,
     'TỜ 03: KIẾN TRÚC ĐIỀU KHIỂN PLC & CỤM ĐƯỜNG ỐNG BYPASS T&C',
+    false
+  );
+
+  // Sheet 04: Kaman KIH-G070-W IoT HMI & S7-1200 Integration (HMI-04)
+  addFullSheetLandscapePage(
+    doc,
+    fontFamily,
+    hmiPng,
+    1320 / 820,
+    `${PROJECT_INFO.drawingCode}-HMI-04`,
+    'TỜ 04: CẤU HÌNH PHẦN MỀM, MÀN HÌNH & ÁNH XẠ TAG IOT HMI KAMAN KIH-G070-W',
+    false
+  );
+
+  // Sheet 05: PLC S7-1200 Detailed Hardware & RS485 Telemetry Wiring (PLC-05)
+  addFullSheetLandscapePage(
+    doc,
+    fontFamily,
+    plcDetailPng,
+    1320 / 820,
+    `${PROJECT_INFO.drawingCode}-PLC-05`,
+    'TỜ 05: BẢN VẼ CHI TIẾT ĐẤU NỐI PHẦN CỨNG PLC S7-1200 & BUS RS485',
+    false
+  );
+
+  // Sheet 06: Kaman KIH-G070-W Detailed Rear Wiring & Optimization KPI (KMN-06)
+  addFullSheetLandscapePage(
+    doc,
+    fontFamily,
+    hmiDetailPng,
+    1320 / 820,
+    `${PROJECT_INFO.drawingCode}-KMN-06`,
+    'TỜ 06: BẢN VẼ CHI TIẾT ĐẤU NỐI MẶT SAU & CỔNG GIAO TIẾP IOT HMI KAMAN KIH-G070-W',
     false
   );
 
@@ -367,6 +442,179 @@ export async function appendElectricalDrawingsToPdf(
       5: { cellWidth: 107 },
     },
   });
+
+  // Appendix 03: Kaman KIH-G070-W Hardware Wiring & Software Setup
+  doc.addPage('a4', 'landscape');
+  doc.setFillColor(COLOR_SKY[0], COLOR_SKY[1], COLOR_SKY[2]);
+  doc.rect(marginX, 14, 2.2, 5.5, 'F');
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
+  doc.text(
+    'PHỤ LỤC ĐIỆN 03 · CẤU HÌNH ĐẤU NỐI & CÀI ĐẶT IOT HMI KAMAN KIH-G070-W CÙNG PLC S7-1200',
+    marginX + 4.5,
+    18
+  );
+
+  doc.setFont(fontFamily, 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(COLOR_SLATE[0], COLOR_SLATE[1], COLOR_SLATE[2]);
+  doc.text(
+    `PLC IP: ${KAMAN_NETWORK_PARAMS.plcIp} ↔ HMI IP: ${KAMAN_NETWORK_PARAMS.hmiLanIp} (${KAMAN_NETWORK_PARAMS.s7Port} · ${KAMAN_NETWORK_PARAMS.rackSlot}) · ${KAMAN_NETWORK_PARAMS.rs485Params} · Khoét lỗ ${KAMAN_NETWORK_PARAMS.cutoutMm}`,
+    marginX,
+    24
+  );
+
+  autoTable(doc, {
+    startY: 27,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 14 },
+    head: [[
+      'Cổng HMI Kaman',
+      'Chân tín hiệu / Giao thức',
+      'Cáp đấu nối',
+      'Thiết bị & Đầu nối đích',
+      'Mục đích kỹ thuật',
+    ]],
+    body: KAMAN_WIRING_TERMINALS.map((w) => [
+      w.hmiPort,
+      w.pinDetail,
+      w.cableSpec,
+      `${w.targetDevice}\n${w.targetTerminal}`,
+      w.purpose,
+    ]),
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 7.0,
+      cellPadding: 1.8,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.18,
+      valign: 'middle',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_NAVY,
+      textColor: [255, 255, 255],
+      fontSize: 7.0,
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 42, fontStyle: 'bold', textColor: COLOR_SKY },
+      1: { cellWidth: 48 },
+      2: { cellWidth: 48 },
+      3: { cellWidth: 67 },
+      4: { cellWidth: 70 },
+    },
+  });
+
+  const afterWiringY = (doc.lastAutoTable?.finalY ?? 110) + 5;
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
+  doc.text('3B. Quy trình cài đặt TIA Portal, Kaman Designer 2 & EdgeAccess2 (B1–B7):', marginX, afterWiringY);
+
+  autoTable(doc, {
+    startY: afterWiringY + 2.5,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 14 },
+    head: [[
+      'Bước',
+      'Phần mềm',
+      'Hạng mục cài đặt',
+      'Đường dẫn menu & Thông số bắt buộc',
+      'Lưu ý T&C',
+    ]],
+    body: SYSTEM_SETUP_STEPS.map((s) => [
+      s.stepNo,
+      s.software,
+      s.title,
+      `${s.settingPath}\n→ ${s.exactValue}`,
+      s.criticalNote,
+    ]),
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 6.9,
+      cellPadding: 1.7,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.18,
+      valign: 'middle',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_SLATE,
+      textColor: [255, 255, 255],
+      fontSize: 7.0,
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 13, halign: 'center', fontStyle: 'bold', textColor: COLOR_SKY },
+      1: { cellWidth: 36, fontStyle: 'bold' },
+      2: { cellWidth: 58 },
+      3: { cellWidth: 102 },
+      4: { cellWidth: 66 },
+    },
+  });
+
+  // Appendix 03C: Modbus TCP Register Mapping (DB14)
+  doc.addPage('a4', 'landscape');
+  doc.setFillColor(COLOR_SKY[0], COLOR_SKY[1], COLOR_SKY[2]);
+  doc.rect(marginX, 14, 2.2, 5.5, 'F');
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(COLOR_NAVY[0], COLOR_NAVY[1], COLOR_NAVY[2]);
+  doc.text(
+    'PHỤ LỤC ĐIỆN 03C · BẢNG ÁNH XẠ THANH GHI MODBUS TCP (DB14 · 40001–40026 · KAMAN KIH-G070-W ↔ S7-1200)',
+    marginX + 4.5,
+    18
+  );
+
+  autoTable(doc, {
+    startY: 22,
+    margin: { left: marginX, right: marginX, top: topSafeY, bottom: 14 },
+    head: [[
+      'Tag HMI',
+      'Địa chỉ PLC',
+      'Kiểu / Quyền',
+      'Quy đổi / Phân bổ Bit',
+      'Hiển thị & Điều khiển trên Kaman KIH-G070-W',
+    ]],
+    body: PLC_HMI_TAG_MAP.map((t) => [
+      t.tagName,
+      t.plcAddress,
+      `${t.dataType} (${t.access})`,
+      t.scaleOrBit,
+      t.hmiUsage,
+    ]),
+    theme: 'grid',
+    styles: {
+      font: fontFamily,
+      fontSize: 7.0,
+      cellPadding: 1.8,
+      textColor: COLOR_NAVY,
+      lineColor: COLOR_BORDER,
+      lineWidth: 0.18,
+      valign: 'middle',
+    },
+    headStyles: {
+      font: fontFamily,
+      fontStyle: 'bold',
+      fillColor: COLOR_NAVY,
+      textColor: [255, 255, 255],
+      fontSize: 7.0,
+    },
+    alternateRowStyles: { fillColor: COLOR_SURFACE },
+    columnStyles: {
+      0: { cellWidth: 40, fontStyle: 'bold', textColor: COLOR_SKY },
+      1: { cellWidth: 32, fontStyle: 'bold' },
+      2: { cellWidth: 26, halign: 'center' },
+      3: { cellWidth: 88 },
+      4: { cellWidth: 89 },
+    },
+  });
 }
 
 function buildTimestamp(): string {
@@ -376,18 +624,20 @@ function buildTimestamp(): string {
 }
 
 /**
- * Exports a dedicated, print-ready A4 Landscape PDF package containing:
- *  - Sheet 01: Single-Line Diagram (SLD-01)
- *  - Sheet 02: PLC S7-1200 Terminal Wiring & Typical DOL Schematic (WIR-02)
- *  - Sheet 03: PLC Architecture & Bypass T&C Detail (PLC-03)
- *  - Appendix 01: 12-Feeder Power/Cable Schedule
- *  - Appendix 02: PLC S7-1200 I/O Address Schedule
+ * Exports a dedicated, print-ready A2 Landscape PDF package containing:
+ *  - Sheet 01: Single-Line Diagram (SLD-01) — A2 Landscape
+ *  - Sheet 02: PLC S7-1200 Terminal Wiring & Typical DOL Schematic (WIR-02) — A2 Landscape
+ *  - Sheet 03: PLC Architecture & Bypass T&C Detail (PLC-03) — A2 Landscape
+ *  - Sheet 04: Kaman KIH-G070-W IoT HMI Wiring, Setup & Tag Map (HMI-04) — A2 Landscape
+ *  - Sheet 05: PLC S7-1200 Hardware Terminal & RS485 Wiring Detail (PLC-05) — A2 Landscape
+ *  - Sheet 06: Kaman KIH-G070-W Rear Terminal & Optimization KPI Detail (KMN-06) — A2 Landscape
+ *  - Appendix 01–03: Schedules & Setup Tables — A4 Landscape
  */
 export async function exportElectricalDrawingsPdf(): Promise<void> {
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',
-    format: 'a4',
+    format: 'a2',
     compress: true,
   }) as JsPDFWithAutoTable;
 
@@ -401,7 +651,7 @@ export async function exportElectricalDrawingsPdf(): Promise<void> {
   }
 
   doc.setProperties({
-    title: `Bộ Bản Vẽ Sơ Đồ 1 Sợi & Đấu Nối PLC S7-1200 — ${PROJECT_INFO.drawingCode}`,
+    title: `Bộ Bản Vẽ Sơ Đồ 1 Sợi, PLC S7-1200 & IoT HMI Kaman KIH-G070-W — ${PROJECT_INFO.drawingCode}`,
     subject: `${PROJECT_INFO.itemName} - ${PROJECT_INFO.projectName}`,
     author: PROJECT_INFO.contractor,
     creator: 'Hệ thống mô phỏng BIM/P&ID 3D HTXLNT',
@@ -429,7 +679,7 @@ export async function exportElectricalDrawingsPdf(): Promise<void> {
     doc.setFontSize(6.8);
     doc.setTextColor(COLOR_MUTED[0], COLOR_MUTED[1], COLOR_MUTED[2]);
     doc.text(
-      `Bộ Bản Vẽ Điện & PLC (SLD-01 / WIR-02 / PLC-03) · ${PROJECT_INFO.contractor} · ${PROJECT_INFO.projectName} · Xuất lúc ${exportedAt}`,
+      `Bộ Bản Vẽ Điện, PLC & IoT HMI (SLD-01 .. KMN-06) · ${PROJECT_INFO.contractor} · ${PROJECT_INFO.projectName} · Xuất lúc ${exportedAt}`,
       marginX,
       footerY
     );

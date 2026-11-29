@@ -43,11 +43,16 @@ export const BoqPanel: React.FC<BoqPanelProps> = ({ theme, onSelectEntity }) => 
     const eq = BOQ_ITEMS.filter((i) => i.category === 'equipment').length;
     const pipe = BOQ_ITEMS.filter((i) => i.category === 'piping').length;
     const fit = BOQ_ITEMS.filter((i) => i.category === 'fittings').length;
+    const cab = BOQ_ITEMS.filter((i) => i.category === 'cables').length;
     const totalPipeMeters = BOQ_ITEMS.filter((i) => i.category === 'piping').reduce(
       (sum, i) => sum + i.quantity,
       0
     );
-    return { eq, pipe, fit, total: BOQ_ITEMS.length, totalPipeMeters };
+    const totalCableMeters = BOQ_ITEMS.filter((i) => i.category === 'cables').reduce(
+      (sum, i) => sum + i.quantity,
+      0
+    );
+    return { eq, pipe, fit, cab, total: BOQ_ITEMS.length, totalPipeMeters, totalCableMeters };
   }, []);
 
   const handleExportExcel = async () => {
@@ -75,7 +80,7 @@ export const BoqPanel: React.FC<BoqPanelProps> = ({ theme, onSelectEntity }) => 
   };
 
   const categoriesToRender: BoqCategory[] =
-    filter === 'all' ? ['equipment', 'piping', 'fittings'] : [filter];
+    filter === 'all' ? ['equipment', 'piping', 'fittings', 'cables'] : [filter];
 
   return (
     <div className="space-y-4">
@@ -83,13 +88,13 @@ export const BoqPanel: React.FC<BoqPanelProps> = ({ theme, onSelectEntity }) => 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold">
-            Bảng Tổng Hợp Khối Lượng Thiết Bị, Đường Ống &amp; Phụ Kiện (BOQ)
+            Bảng Tổng Hợp Khối Lượng Thiết Bị, Đường Ống, Phụ Kiện &amp; Cáp Điện (BOQ)
           </h3>
           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
             <span className="font-mono tabular-nums">{counts.total} hạng mục</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
-              {counts.totalPipeMeters} m tổng chiều dài đường ống
+              {counts.totalPipeMeters} m đường ống · {counts.totalCableMeters} m cáp điện &amp; điều khiển
             </span>
             <span aria-hidden="true">·</span>
             <span>Xuất Excel (.xlsx) định dạng chuẩn A4 nằm ngang, fit 1 trang ngang</span>
@@ -138,7 +143,7 @@ export const BoqPanel: React.FC<BoqPanelProps> = ({ theme, onSelectEntity }) => 
           <div className="mt-0.5 text-sm font-mono font-semibold tabular-nums">{counts.eq} nhóm</div>
         </div>
         <div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">Phần II · Đường ống công nghệ</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Phần II · Đường ống &amp; Bảo vệ</div>
           <div className="mt-0.5 text-sm font-mono font-semibold tabular-nums">
             {counts.pipe} tuyến ({counts.totalPipeMeters} m)
           </div>
@@ -148,9 +153,9 @@ export const BoqPanel: React.FC<BoqPanelProps> = ({ theme, onSelectEntity }) => 
           <div className="mt-0.5 text-sm font-mono font-semibold tabular-nums">{counts.fit} chủng loại</div>
         </div>
         <div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">Cân chỉnh thủy lực T&amp;C</div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400">Phần IV · Cáp điện &amp; Điều khiển</div>
           <div className="mt-0.5 text-sm font-mono font-semibold tabular-nums text-sky-600 dark:text-sky-400">
-            06 nhánh Bypass DN34
+            {counts.cab} loại ({counts.totalCableMeters} m)
           </div>
         </div>
       </div>
@@ -158,7 +163,7 @@ export const BoqPanel: React.FC<BoqPanelProps> = ({ theme, onSelectEntity }) => 
       {/* Filter Bar & Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
-          className={`flex items-center gap-1 p-1 rounded-md border ${
+          className={`flex flex-wrap items-center gap-1 p-1 rounded-md border ${
             isDark ? 'border-slate-800 bg-slate-900' : 'border-slate-200 bg-slate-100'
           }`}
         >
@@ -168,6 +173,7 @@ export const BoqPanel: React.FC<BoqPanelProps> = ({ theme, onSelectEntity }) => 
               { id: 'equipment', label: `I. Thiết bị (${counts.eq})` },
               { id: 'piping', label: `II. Đường ống (${counts.pipe})` },
               { id: 'fittings', label: `III. Van & Phụ kiện (${counts.fit})` },
+              { id: 'cables', label: `IV. Cáp điện & ĐK (${counts.cab})` },
             ] as { id: FilterMode; label: string }[]
           ).map((f) => (
             <button

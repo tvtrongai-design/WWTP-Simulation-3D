@@ -127,7 +127,7 @@ export const OperationalAnalysisPanel: React.FC<OperationalAnalysisPanelProps> =
   const [includeSupplementary, setIncludeSupplementary] = useState(false);
   const [activePresetId, setActivePresetId] = useState<string | null>('design');
   const [samples, setSamples] = useState<SampleRecord[]>([]);
-  const [auditScenarioId, setAuditScenarioId] = useState<string>('consultant-as-is');
+  const [auditScenarioId, setAuditScenarioId] = useState<string>('rev1211b-reconciled');
 
   const report = useMemo(
     () => analyzeOperationalCompliance(inputs, includeSupplementary),
@@ -922,7 +922,7 @@ export const OperationalAnalysisPanel: React.FC<OperationalAnalysisPanelProps> =
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold tracking-tight">
-              05. Bảng So Sánh Kỹ Thuật: Thuyết Minh Thiết Kế (Hồ Sơ 12.11) vs. Tính Toán Độc Lập Kiểm Chứng Chuẩn A
+              05. Bảng So Sánh Kỹ Thuật: Thuyết Minh Thiết Kế (TVTK) vs. Thẩm Tra Độc Lập Kiểm Chứng Chuẩn A
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               Đối chiếu trực tiếp nồng độ đầu ra và hiệu suất xử lý (%) giữa số liệu thuyết minh tư vấn TONA và mô hình cân bằng vật chất – động học độc lập (Metcalf &amp; Eddy 5th Ed. / WEF MOP 35) trên cùng kích thước cụm bể thực tế.
@@ -1042,7 +1042,7 @@ export const OperationalAnalysisPanel: React.FC<OperationalAnalysisPanelProps> =
                   }`}
                 >
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Định mức hóa chất thực tế vs. Hồ sơ 12.11
+                    Khung hóa chất Cấp 2 vs. Cấp 1 (Dự trù TVTK)
                   </div>
                   <div className="mt-1 text-sm font-bold text-sky-600 dark:text-sky-400 font-mono tabular-nums">
                     {auditReport.recommendedChemicals.estimatedChemCostVndDay.toLocaleString('vi-VN')} đ/ng{' '}
@@ -1079,7 +1079,7 @@ export const OperationalAnalysisPanel: React.FC<OperationalAnalysisPanelProps> =
                 <th className="px-3 py-2.5 text-left font-semibold whitespace-nowrap">Chỉ tiêu</th>
                 <th className="px-2.5 py-2.5 text-right font-semibold whitespace-nowrap">Đầu vào</th>
                 <th className="px-2.5 py-2.5 text-right font-semibold whitespace-nowrap">
-                  Thuyết minh 12.11
+                  Thuyết minh Thiết kế (TVTK)
                   <div className="text-[10px] font-normal text-slate-300">Đầu ra · Hiệu suất η</div>
                 </th>
                 <th className="px-2.5 py-2.5 text-right font-semibold whitespace-nowrap">

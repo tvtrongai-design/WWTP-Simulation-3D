@@ -4,6 +4,7 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Cpu,
   Download,
   FileCode2,
   FileDown,
@@ -22,6 +23,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { IotConfigTab } from './IotConfigTab';
 import {
   CAMERA_PRESETS,
   ConcreteMode,
@@ -44,7 +46,7 @@ import {
   evaluateHydraulicLoad,
 } from '../utils/hydraulicLoad';
 
-type DockTab = 'camera' | 'layers' | 'simulation' | 'annotations' | 'measure';
+type DockTab = 'camera' | 'layers' | 'simulation' | 'annotations' | 'measure' | 'iot';
 type AnnotationFilter = 'all' | 'open' | 'issue' | 'maintenance' | 'check' | 'resolved';
 
 interface BottomControlDockProps {
@@ -101,6 +103,7 @@ interface BottomControlDockProps {
   onExportReportHtml: () => void;
   onExportReportPdf: () => void;
   exportingPdf?: boolean;
+  onOpenHmiDrawing?: () => void;
 }
 
 const LAYER_LABELS: { key: keyof LayerVisibility; label: string }[] = [
@@ -179,6 +182,7 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
   onExportReportHtml,
   onExportReportPdf,
   exportingPdf = false,
+  onOpenHmiDrawing,
 }) => {
   const [activeTab, setActiveTab] = useState<DockTab>('camera');
   const [annFilter, setAnnFilter] = useState<AnnotationFilter>('all');
@@ -205,12 +209,12 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
 
   return (
     <div
-      className="fixed bottom-4 left-1/2 z-30 flex flex-col items-center transition-transform duration-200"
+      className="fixed bottom-4 left-1/2 z-30 flex flex-col items-center transition-[transform,width] duration-200"
       style={{
         transform: collapsed
           ? 'translate(-50%, calc(100% - 28px))'
           : 'translate(-50%, 0)',
-        width: 'min(980px, 95vw)',
+        width: activeTab === 'iot' ? 'min(1440px, 97vw)' : 'min(1220px, 96vw)',
       }}
     >
       {/* Collapse / Expand tab handle (Shortcut: H) */}
@@ -314,6 +318,23 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
             >
               <Ruler className="w-3.5 h-3.5 shrink-0" />
               <span>Đo 3D ({measurements.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('iot')}
+              title="Thiết lập IP PLC S7-1200, cổng Modbus TCP & bảng thanh ghi HMI Kaman KIH-G070-W"
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'iot'
+                  ? isDark
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-900 text-white'
+                  : isDark
+                    ? 'text-slate-300 hover:text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5 shrink-0" />
+              <span>Cấu hình IoT</span>
             </button>
           </div>
 
@@ -1246,6 +1267,10 @@ export const BottomControlDock: React.FC<BottomControlDockProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === 'iot' && (
+            <IotConfigTab theme={theme} onOpenHmiDrawing={onOpenHmiDrawing} />
           )}
         </div>
       </div>

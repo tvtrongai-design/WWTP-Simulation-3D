@@ -80,7 +80,7 @@ export const DEFAULT_ANNOTATIONS: FieldAnnotation[] = [
     id: 'ann-seed-1',
     index: 1,
     title: 'Xác nhận ống tràn D114/D140 T03 → T04 (bỏ WP03)',
-    note: 'Kiểm tra cao độ đặt ống chờ xuyên vách tại +2,90m và cắt khe dọc 8 mm phía bể T04 ngăn giá thể MBBR trôi ngược về T03 theo thuyết minh 12.11.',
+    note: 'Kiểm tra cao độ đặt ống chờ xuyên vách tại +2,90m và cắt khe dọc 8 mm phía bể T04 ngăn giá thể MBBR trôi ngược về T03 theo thuyết minh thiết kế.',
     category: 'approved',
     author: 'KS. Công nghệ TONA',
     zoneLabel: 'T03 · Thiếu khí Anoxic',

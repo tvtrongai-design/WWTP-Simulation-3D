@@ -15,19 +15,16 @@ import {
   MapPin,
   Mic,
   Moon,
-  Music,
   RotateCcw,
   Ruler,
   Save,
   ScanEye,
   ShieldAlert,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   Type,
   Volume2,
   VolumeX,
-  Waves,
   X,
 } from 'lucide-react';
 import { AnnotationCategoryFilter, AnnotationPanel } from './components/AnnotationPanel';
@@ -42,11 +39,7 @@ import { PipeLegendCard } from './components/PipeLegendCard';
 import { Viewport3D, Viewport3DHandle } from './components/Viewport3D';
 import { useArCamera } from './hooks/useArCamera';
 import { ArSettings, DEFAULT_AR_SETTINGS } from './types/ar';
-import {
-  AMBIENT_MUSIC_MODES,
-  AmbientMusicEngine,
-  AmbientMusicMode,
-} from './utils/ambientMusic';
+import { AmbientMusicEngine } from './utils/ambientMusic';
 import {
   CAMERA_PRESETS,
   ConcreteMode,
@@ -186,6 +179,11 @@ export default function App() {
   );
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTargetView, setDrawerTargetView] = useState<{
+    tab: 'plc';
+    sheet: 'hmi';
+    seq: number;
+  } | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [backupMenuOpen, setBackupMenuOpen] = useState(false);
   const [backupHistory, setBackupHistory] = useState<SceneBackupSnapshot[]>(() =>
@@ -198,10 +196,10 @@ export default function App() {
   const [exporting3D, setExporting3D] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [snapshotSaved, setSnapshotSaved] = useState(false);
-  const [musicPlaying, setMusicPlaying] = useState(false);
-  const [musicVolume, setMusicVolume] = useState(0.45);
-  const [musicMode, setMusicMode] = useState<AmbientMusicMode>('ecotech');
-  const [audioBars, setAudioBars] = useState<number[]>([0, 0, 0, 0]);
+  const [musicPlaying, setMusicPlaying] = useState(true);
+  const [musicVolume] = useState(0.45);
+  const musicPlayingRef = useRef(musicPlaying);
+  musicPlayingRef.current = musicPlaying;
   const [pipeLegendOpen, setPipeLegendOpen] = useState<boolean>(() =>
     initialBackup
       ? initialBackup.display.pipeLegendOpen
@@ -341,25 +339,46 @@ export default function App() {
     musicEngineRef.current.setVolume(voiceListening ? Math.min(musicVolume, 0.05) : musicVolume);
   }, [voiceListening, musicVolume]);
 
-  // Real-time 4-bar Web Audio spectrum meter (runs only while audio menu is open & playing)
+  // Default background audio ON: start immediately or unlock cleanly on first user interaction
   useEffect(() => {
-    if (!viewMenuOpen || !musicPlaying) {
-      setAudioBars([0, 0, 0, 0]);
-      return;
-    }
-    let rafId = 0;
-    let lastTick = 0;
-    const tick = (now: number) => {
-      if (now - lastTick >= 75) {
-        lastTick = now;
-        const bars = musicEngineRef.current?.getVisualizerBars(4) ?? [0, 0, 0, 0];
-        setAudioBars(bars);
+    if (!musicPlaying) return;
+
+    let cancelled = false;
+    const tryStartAudio = async () => {
+      if (cancelled || !musicPlayingRef.current) return;
+      try {
+        if (!musicEngineRef.current) {
+          musicEngineRef.current = new AmbientMusicEngine();
+          musicEngineRef.current.setVolume(musicVolume);
+          musicEngineRef.current.setMode('ecotech');
+        }
+        await musicEngineRef.current.start();
+      } catch {
+        // Browser blocked autoplay prior to user gesture; wait for interaction listener below
       }
-      rafId = window.requestAnimationFrame(tick);
     };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [viewMenuOpen, musicPlaying]);
+
+    void tryStartAudio();
+
+    const onFirstGesture = () => {
+      window.setTimeout(() => {
+        if (!cancelled && musicPlayingRef.current && !musicEngineRef.current?.getIsPlaying()) {
+          void tryStartAudio();
+        }
+      }, 0);
+    };
+
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
+    window.addEventListener('touchstart', onFirstGesture, { passive: true });
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+      window.removeEventListener('touchstart', onFirstGesture);
+    };
+  }, [musicPlaying, musicVolume]);
 
   // Sync Tailwind dark class on <html>
   useEffect(() => {
@@ -1374,39 +1393,23 @@ export default function App() {
     if (!musicEngineRef.current) {
       musicEngineRef.current = new AmbientMusicEngine();
       musicEngineRef.current.setVolume(musicVolume);
-      musicEngineRef.current.setMode(musicMode);
+      musicEngineRef.current.setMode('ecotech');
     }
     return musicEngineRef.current;
-  }, [musicVolume, musicMode]);
+  }, [musicVolume]);
 
   const handleToggleMusic = useCallback(async () => {
     const engine = ensureMusicEngine();
     if (musicPlaying) {
+      musicPlayingRef.current = false;
       engine.stop();
       setMusicPlaying(false);
     } else {
-      await engine.start();
+      musicPlayingRef.current = true;
       setMusicPlaying(true);
+      await engine.start();
     }
   }, [ensureMusicEngine, musicPlaying]);
-
-  const handleChangeMusicVolume = useCallback((vol: number) => {
-    setMusicVolume(vol);
-    musicEngineRef.current?.setVolume(vol);
-  }, []);
-
-  const handleChangeMusicMode = useCallback(
-    async (nextMode: AmbientMusicMode) => {
-      setMusicMode(nextMode);
-      const engine = ensureMusicEngine();
-      engine.setMode(nextMode);
-      if (!musicPlaying) {
-        await engine.start();
-        setMusicPlaying(true);
-      }
-    },
-    [ensureMusicEngine, musicPlaying]
-  );
 
   const handleExport3DHtml = useCallback(async () => {
     if (exporting3D) return;
@@ -1725,123 +1728,35 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Integrated Ambient Audio Section */}
-                <div className="p-2.5">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold">
+                {/* Simple Background Audio Toggle (Default ON) */}
+                <div className="p-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleMusic}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded text-xs transition-colors cursor-pointer ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 font-medium">
                       {musicPlaying ? (
                         <Volume2 className="w-3.5 h-3.5 text-sky-500" />
                       ) : (
-                        <Music className="w-3.5 h-3.5 text-slate-400" />
+                        <VolumeX className="w-3.5 h-3.5 text-slate-400" />
                       )}
                       <span>Âm thanh nền</span>
-                      <span className="text-[10px] font-normal text-slate-400">
-                        · 3 chế độ âm
-                      </span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleToggleMusic}
-                      className={`flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded border cursor-pointer shrink-0 ${
+                    <span
+                      className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded ${
                         musicPlaying
-                          ? 'bg-sky-600 border-sky-500 text-white'
+                          ? 'bg-sky-600 text-white'
                           : isDark
-                            ? 'bg-slate-800 border-slate-700 text-slate-300'
-                            : 'bg-slate-100 border-slate-300 text-slate-700'
+                            ? 'bg-slate-800 text-slate-400'
+                            : 'bg-slate-200 text-slate-600'
                       }`}
                     >
-                      {musicPlaying ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
-                      <span>{musicPlaying ? 'Đang phát' : 'Tắt'}</span>
-                    </button>
-                  </div>
-
-                  <div className="mb-2.5">
-                    <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400 mb-1">
-                      <span>Âm lượng loa</span>
-                      <span className="font-mono tabular-nums">{Math.round(musicVolume * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={Math.round(musicVolume * 100)}
-                      onChange={(e) => handleChangeMusicVolume(Number(e.target.value) / 100)}
-                      className={`tech-slider w-full ${isDark ? 'bg-slate-700' : 'bg-slate-200'}`}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    {AMBIENT_MUSIC_MODES.map((m) => {
-                      const active = musicMode === m.id;
-                      const ModeIcon =
-                        m.id === 'ecotech' ? Sparkles : m.id === 'hydraulics' ? Waves : Music;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => handleChangeMusicMode(m.id)}
-                          className={`px-2.5 py-2 rounded-md border text-left cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-sky-600 border-sky-500 text-white'
-                              : isDark
-                                ? 'bg-slate-800/75 border-slate-700 text-slate-200 hover:border-sky-400'
-                                : 'bg-slate-50 border-slate-200 text-slate-800 hover:border-sky-500'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <ModeIcon
-                                className={`w-3.5 h-3.5 shrink-0 ${
-                                  active ? 'text-sky-100' : 'text-sky-500 dark:text-sky-400'
-                                }`}
-                              />
-                              <span className="text-[11.5px] font-semibold truncate">{m.label}</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {active && musicPlaying ? (
-                                <span
-                                  className="inline-flex items-end gap-0.5 h-3.5 px-1"
-                                  aria-label="Đang phát âm thanh"
-                                >
-                                  {audioBars.map((lvl, idx) => (
-                                    <span
-                                      key={idx}
-                                      className="w-0.5 rounded-full bg-white/95 transition-[height] duration-75"
-                                      style={{ height: `${Math.max(22, Math.round(lvl * 100))}%` }}
-                                    />
-                                  ))}
-                                </span>
-                              ) : (
-                                <span
-                                  className={`text-[9.5px] px-1.5 py-0.5 rounded font-medium ${
-                                    active
-                                      ? 'bg-sky-500/50 text-white'
-                                      : isDark
-                                        ? 'bg-slate-700/80 text-slate-300'
-                                        : 'bg-slate-200/80 text-slate-600'
-                                  }`}
-                                >
-                                  {m.badge}
-                                </span>
-                              )}
-                              {active && <Check className="w-3.5 h-3.5 shrink-0" />}
-                            </div>
-                          </div>
-                          <p
-                            className={`mt-1 text-[10px] leading-snug ${
-                              active
-                                ? 'text-sky-100/95'
-                                : isDark
-                                  ? 'text-slate-400'
-                                  : 'text-slate-500'
-                            }`}
-                          >
-                            {m.description}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
+                      {musicPlaying ? 'Đang bật' : 'Đã tắt'}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}
@@ -2208,13 +2123,13 @@ export default function App() {
                   <FileDown className="w-4 h-4 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold">Báo cáo kỹ thuật (.pdf)</span>
+                      <span className="text-xs font-semibold">Báo cáo kỹ thuật &amp; Thẩm tra (.pdf)</span>
                       <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-600 text-white">
                         PDF
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Tạo trực tiếp bằng jsPDF gồm thông tin dự án, ảnh chụp 3D &amp; bảng thống kê kết quả đo
+                      Hồ sơ hoàn chỉnh: Thuyết minh TVTK + Thẩm tra 8 điểm &amp; lưu ý T&amp;C, QCVN 14, OPEX động 24h &amp; Bản vẽ PLC
                     </div>
                   </div>
                 </button>
@@ -2230,9 +2145,9 @@ export default function App() {
                 >
                   <FileText className="w-4 h-4 text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />
                   <div>
-                    <div className="text-xs font-semibold">Báo cáo kỹ thuật (.html)</div>
+                    <div className="text-xs font-semibold">Báo cáo kỹ thuật &amp; Thẩm tra (.html)</div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Chạy offline 100%, kèm ảnh 3D, P&amp;ID, QCVN 14, phép đo &amp; ghi chú
+                      Hồ sơ tổng hợp phát hành · Chạy offline, kèm ảnh 3D, thẩm tra, OPEX 24h &amp; ghi chú
                     </div>
                   </div>
                 </button>
@@ -2269,7 +2184,7 @@ export default function App() {
                     setExportMenuOpen(false);
                     downloadTextFile(
                       buildProcessMemoHtml(),
-                      `ThuyetMinh_TinhToan_CongNghe_52.8m3_${PROJECT_INFO.drawingCode}.html`,
+                      `ThuyetMinh_ThietKe_CongNghe_52.8m3_${PROJECT_INFO.drawingCode}.html`,
                       'text/html;charset=utf-8;'
                     );
                   }}
@@ -2281,9 +2196,9 @@ export default function App() {
                 >
                   <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
                   <div>
-                    <div className="text-xs font-semibold">Thuyết minh tính toán công nghệ (.html)</div>
+                    <div className="text-xs font-semibold">Thuyết minh thiết kế &amp; vận hành (.html)</div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Tính toán thủy lực, sinh học MBBR, quy trình bypass T&amp;C &amp; chuẩn QCVN 14
+                      Thuyết minh TVTK &amp; dự trù vận hành thực tế: thủy lực, MBBR/IFAS, bypass T&amp;C &amp; chuẩn QCVN 14
                     </div>
                   </div>
                 </button>
@@ -2583,6 +2498,14 @@ export default function App() {
           onExportReportHtml={handleExportReportHtml}
           onExportReportPdf={handleExportReportPdf}
           exportingPdf={exportingPdf}
+          onOpenHmiDrawing={() => {
+            setDrawerTargetView((prev) => ({
+              tab: 'plc',
+              sheet: 'hmi',
+              seq: (prev?.seq ?? 0) + 1,
+            }));
+            setDrawerOpen(true);
+          }}
         />
       )}
 
@@ -2596,6 +2519,7 @@ export default function App() {
         onExportReportHtml={handleExportReportHtml}
         onExportReportPdf={handleExportReportPdf}
         exportingPdf={exportingPdf}
+        requestedView={drawerTargetView}
       />
 
       {/* Toggleable Engineering Performance Monitor (Bottom-Left Corner, hidden in AR View) */}

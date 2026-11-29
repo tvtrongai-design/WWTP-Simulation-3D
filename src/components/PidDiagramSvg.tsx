@@ -193,9 +193,16 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
             tankFill: '#111c32',
             tankStroke: '#64748b',
             waterTint: 'rgba(14, 165, 233, 0.16)',
+            t01aTint: 'rgba(92, 68, 48, 0.34)',
+            t01bTint: 'rgba(130, 102, 72, 0.26)',
+            t02Tint: 'rgba(100, 128, 125, 0.24)',
+            t03Tint: 'rgba(138, 118, 64, 0.26)',
+            t04Tint: 'rgba(184, 150, 62, 0.24)',
+            t05Tint: 'rgba(38, 155, 152, 0.20)',
+            t07aTint: 'rgba(26, 168, 198, 0.20)',
             rawTint: 'rgba(180, 83, 9, 0.22)',
-            sludgeTint: 'rgba(120, 90, 62, 0.28)',
-            cleanTint: 'rgba(6, 182, 212, 0.20)',
+            sludgeTint: 'rgba(72, 50, 34, 0.40)',
+            cleanTint: 'rgba(14, 165, 233, 0.22)',
             equipFill: '#152036',
             equipStroke: '#475569',
             textMain: '#f1f5f9',
@@ -214,9 +221,16 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
             tankFill: '#ffffff',
             tankStroke: '#334155',
             waterTint: 'rgba(14, 165, 233, 0.12)',
+            t01aTint: 'rgba(92, 68, 48, 0.22)',
+            t01bTint: 'rgba(130, 102, 72, 0.16)',
+            t02Tint: 'rgba(92, 118, 116, 0.16)',
+            t03Tint: 'rgba(128, 110, 62, 0.18)',
+            t04Tint: 'rgba(176, 144, 58, 0.18)',
+            t05Tint: 'rgba(38, 155, 152, 0.15)',
+            t07aTint: 'rgba(26, 168, 198, 0.14)',
             rawTint: 'rgba(180, 83, 9, 0.13)',
-            sludgeTint: 'rgba(120, 90, 62, 0.18)',
-            cleanTint: 'rgba(6, 182, 212, 0.14)',
+            sludgeTint: 'rgba(68, 48, 34, 0.26)',
+            cleanTint: 'rgba(14, 165, 233, 0.16)',
             equipFill: '#ffffff',
             equipStroke: '#475569',
             textMain: '#0f172a',
@@ -933,7 +947,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
               />
               <path
                 d="M 178 552 L 294 552 L 294 615 L 253 644 L 219 644 L 178 615 Z"
-                fill={palette.rawTint}
+                fill={palette.t01aTint}
               />
               {/* SC01 Trash Basket */}
               <rect x="184" y="520" width="22" height="32" fill="none" stroke="#64748b" strokeWidth="1.4" strokeDasharray="2 2" />
@@ -965,7 +979,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
                 stroke={nodeStroke('T01-B', palette.tankStroke)}
                 strokeWidth={nodeStrokeWidth('T01-B', 2)}
               />
-              <rect x="326" y="552" width="116" height="92" fill={palette.rawTint} />
+              <rect x="326" y="552" width="116" height="92" fill={palette.t01bTint} />
               <text x="384" y="512" textAnchor="middle" fontSize="11.5" fontWeight="700" fontFamily="ui-monospace, monospace" fill={palette.textMain}>
                 T01-B
               </text>
@@ -998,7 +1012,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
                 stroke={nodeStroke('T02', palette.tankStroke)}
                 strokeWidth={nodeStrokeWidth('T02', 2)}
               />
-              <rect x="474" y="526" width="144" height="118" fill={palette.waterTint} />
+              <rect x="474" y="526" width="144" height="118" fill={palette.t02Tint} />
               <rect x="476" y="546" width="102" height="70" fill="url(#pid-mbbr-media)" />
               {/* 10 Diffusers AD-02 */}
               <line x1="484" y1="632" x2="578" y2="632" stroke={C_AIR} strokeWidth="2.2" />
@@ -1032,7 +1046,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
                 stroke={nodeStroke('T03', palette.tankStroke)}
                 strokeWidth={nodeStrokeWidth('T03', 2)}
               />
-              <rect x="650" y="528" width="132" height="116" fill={palette.waterTint} />
+              <rect x="650" y="528" width="132" height="116" fill={palette.t03Tint} />
               <text x="716" y="512" textAnchor="middle" fontSize="11.5" fontWeight="700" fontFamily="ui-monospace, monospace" fill={palette.textMain}>
                 T03 · ANOXIC
               </text>
@@ -1065,7 +1079,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
                 stroke={nodeStroke('T04', palette.tankStroke)}
                 strokeWidth={nodeStrokeWidth('T04', 2)}
               />
-              <rect x="814" y="530" width="144" height="114" fill={palette.waterTint} />
+              <rect x="814" y="530" width="144" height="114" fill={palette.t04Tint} />
               <rect x="816" y="544" width="106" height="72" fill="url(#pid-mbbr-media)" />
               {/* 10 Diffusers AD-04 */}
               <line x1="824" y1="632" x2="918" y2="632" stroke={C_AIR} strokeWidth="2.2" />
@@ -1096,7 +1110,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
               />
               <path
                 d="M 990 534 L 1116 534 L 1116 611 L 1071 644 L 1035 644 L 990 611 Z"
-                fill={palette.waterTint}
+                fill={palette.t05Tint}
               />
               {/* Center Stilling Well D500 & V-notch Weir */}
               <rect x="1040" y="534" width="26" height="52" fill="none" stroke="#64748b" strokeWidth="1.6" />
@@ -1122,7 +1136,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
                 stroke={nodeStroke('T07A', palette.tankStroke)}
                 strokeWidth={nodeStrokeWidth('T07A', 2)}
               />
-              <rect x="1148" y="534" width="104" height="110" fill={palette.waterTint} />
+              <rect x="1148" y="534" width="104" height="110" fill={palette.t07aTint} />
               <text x="1200" y="512" textAnchor="middle" fontSize="11.5" fontWeight="700" fontFamily="ui-monospace, monospace" fill={palette.textMain}>
                 T07A
               </text>
@@ -1291,7 +1305,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
                   D140
                 </text>
 
-                {/* T04 WP04 Nitrate Recirculation → T03 (3.0 m³/h) */}
+                {/* T04 WP04 Nitrate Recirculation → T03 (3.8 m³/h - Rev 12.11B) */}
                 <path
                   d="M 937 606 L 937 474 L 748 474 L 748 494"
                   stroke={C_PROC}
@@ -1302,7 +1316,7 @@ export const PidDiagramSvg: React.FC<PidDiagramSvgProps> = ({
                 <CheckValve x={937} y={504} angle={-90} color={C_PROC} bg={palette.canvasBg} />
                 <GateValve x={858} y={474} color={C_PROC} bg={palette.canvasBg} />
                 <text x="858" y="463" textAnchor="middle" fontSize="8" fontWeight="700" fontFamily="ui-monospace, monospace" fill={C_PROC}>
-                  Tuần hoàn NO₃⁻ (3,0 m³/h)
+                  Tuần hoàn NO₃⁻ (3,8 m³/h)
                 </text>
 
                 {/* T04 → T05 Gravity Overflow D114 into Center Well */}

@@ -10,6 +10,10 @@ import {
   ThemeMode,
   WATER_QUALITY_TABLE,
 } from '../data/wwtpData';
+import {
+  BYPASS_CALIBRATION_SPECS,
+  UNIT_PROCESS_CALCULATIONS,
+} from '../data/boqAndProcessData';
 import { ANNOTATION_CATEGORIES, FieldAnnotation } from '../types/annotations';
 import {
   DistanceMeasurement,
@@ -17,6 +21,18 @@ import {
   formatDistanceValue,
   formatSignedElevationDelta,
 } from '../types/measurements';
+import {
+  AUDIT_SCENARIOS,
+  AuditInputParams,
+  AuditStatus,
+  runIndependentProcessAudit,
+  runSupermarketStressMatrix,
+} from './independentProcessAudit';
+import {
+  DEFAULT_OPEX_CONFIG,
+  simulateDailyOpex,
+  simulateMonthlyAnnualOpex,
+} from './dynamicOpexCalculator';
 
 function escapeHtml(value: string | number | null | undefined): string {
   return String(value ?? '')
@@ -25,6 +41,24 @@ function escapeHtml(value: string | number | null | undefined): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function fmtNum(val: number, decimals = 1): string {
+  return val.toFixed(decimals).replace('.', ',');
+}
+
+function fmtVnd(val: number): string {
+  return Math.round(val).toLocaleString('vi-VN');
+}
+
+function auditStatusBadgeHtml(status: AuditStatus): string {
+  if (status === 'pass') {
+    return '<span class="badge badge-green">Đạt an toàn</span>';
+  }
+  if (status === 'warning') {
+    return '<span class="badge badge-amber">Lưu ý T&amp;C</span>';
+  }
+  return '<span class="badge badge-red">Vượt / Cảnh báo</span>';
 }
 
 export function uint8ArrayToBase64(bytes: Uint8Array): string {
@@ -63,6 +97,7 @@ export interface TechnicalReportExportParams {
   measurements: DistanceMeasurement[];
   measureUnit: MeasureUnit;
   annotations: FieldAnnotation[];
+  auditScenario?: AuditInputParams;
 }
 
 export function buildTechnicalReportHtml(params: TechnicalReportExportParams): string {
@@ -73,6 +108,7 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
     measurements,
     measureUnit,
     annotations,
+    auditScenario,
   } = params;
 
   const exportedAtLabel = new Date().toLocaleString('vi-VN', {
@@ -80,9 +116,22 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
     timeStyle: 'short',
   });
 
+  // Single authoritative final Peer-Review Report integrating Consultant Rev 12.11B clarifications
+  const activeScenario = auditScenario ?? AUDIT_SCENARIOS[0];
+  const auditReport = runIndependentProcessAudit(activeScenario);
+  const stressExisting = runSupermarketStressMatrix('existing-plant');
+  const stressUpgraded = runSupermarketStressMatrix('upgraded-media-grease');
+
+  // Dynamic 24-hour load-based OPEX summary (real float duty cycles + EVN 3-tier TOU + 30-day blended mix)
+  const opexMonthly = simulateMonthlyAnnualOpex(DEFAULT_OPEX_CONFIG);
+  const opexPeakDay = simulateDailyOpex(DEFAULT_OPEX_CONFIG, 'design-rev1211b', false);
+
+  // Key Consultant Rev 12.11B clarifications consolidated from design memo
+  const clarificationStage = UNIT_PROCESS_CALCULATIONS.find((s) => s.stageNum === '08');
+
   const tankRowsHtml = TANKS.map((t) => {
     const badge = t.isUpdated1211
-      ? '<span class="badge badge-sky">Cập nhật 12.11</span>'
+      ? '<span class="badge badge-sky">Tự chảy tràn (Bỏ WP03)</span>'
       : '';
     return `
       <tr>
@@ -126,7 +175,7 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
       </tr>`
   ).join('');
 
-  const wqRowsHtml = WATER_QUALITY_TABLE.map(
+  const wqStageRowsHtml = WATER_QUALITY_TABLE.map(
     (row) => `
       <tr>
         <td>${escapeHtml(row.parameter)} <span class="muted">(${escapeHtml(row.unit)})</span></td>
@@ -140,6 +189,98 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
         <td class="mono num bold text-emerald">${escapeHtml(row.qcvnLimit)}</td>
       </tr>`
   ).join('');
+
+  const auditWqRowsHtml = auditReport.waterQualityComparison
+    .map(
+      (w) => `
+      <tr>
+        <td class="bold">${escapeHtml(w.parameter)} <span class="muted">(${escapeHtml(w.unit)})</span></td>
+        <td class="mono num">${escapeHtml(w.inlet)}</td>
+        <td class="mono num">${escapeHtml(w.consultantOut)}</td>
+        <td class="mono num bold text-sky">${escapeHtml(w.independentOut)}</td>
+        <td class="mono num bold text-emerald">${escapeHtml(w.qcvnLimit)}</td>
+        <td class="center">${auditStatusBadgeHtml(w.status)}</td>
+        <td class="small">${escapeHtml(w.auditComment)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const auditCheckRowsHtml = auditReport.auditChecks
+    .map(
+      (c) => `
+      <tr>
+        <td class="mono bold text-sky">${escapeHtml(c.code)}</td>
+        <td>
+          <div class="bold">${escapeHtml(c.item)}</div>
+          <div class="muted small">${escapeHtml(c.category)}</div>
+        </td>
+        <td class="small">${escapeHtml(c.consultantClaim)}</td>
+        <td class="small">
+          <div class="bold">${escapeHtml(c.independentResult)}</div>
+          <div class="muted">Ngưỡng: ${escapeHtml(c.standardRange)}</div>
+        </td>
+        <td class="center">${auditStatusBadgeHtml(c.status)}</td>
+        <td class="small">
+          <div>${escapeHtml(c.finding)}</div>
+          <div class="tc-note"><strong>Điều kiện T&amp;C:</strong> ${escapeHtml(c.recommendation)}</div>
+        </td>
+      </tr>`
+    )
+    .join('');
+
+  const clarificationChecksHtml = (clarificationStage?.checks ?? [])
+    .map(
+      (ch) => `
+      <tr>
+        <td class="bold">${escapeHtml(ch.label)}</td>
+        <td class="mono small">${escapeHtml(ch.formula)}</td>
+        <td class="small">${escapeHtml(ch.substitution)}</td>
+        <td class="bold text-sky small">${escapeHtml(ch.result)}</td>
+        <td class="small">${escapeHtml(ch.criterion)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const bypassRowsHtml = BYPASS_CALIBRATION_SPECS.map(
+    (b) => `
+      <tr>
+        <td class="mono bold text-sky">${escapeHtml(b.pumpCode)}</td>
+        <td>
+          <div class="bold">${escapeHtml(b.tankName)}</div>
+          <div class="muted small">${escapeHtml(b.powerKw)} · ${escapeHtml(b.starterType)}</div>
+        </td>
+        <td class="mono small">${escapeHtml(b.targetDesignQ)}</td>
+        <td class="small">${escapeHtml(b.bypassPipe)}</td>
+        <td class="small">${escapeHtml(b.tcProcedure)}</td>
+      </tr>`
+  ).join('');
+
+  const stressRowsHtml = stressExisting
+    .map((ex, idx) => {
+      const up = stressUpgraded[idx];
+      return `
+      <tr>
+        <td>
+          <div class="bold">${escapeHtml(ex.tier.label)}</div>
+          <div class="muted small">${escapeHtml(ex.tier.context)}</div>
+        </td>
+        <td class="mono num small">
+          COD ${ex.tier.codIn} · BOD ${ex.tier.bodIn}<br/>
+          NH₄ ${ex.tier.nh4In} · T-P ${ex.tier.tpIn} · FOG ${ex.tier.fogIn}
+        </td>
+        <td class="mono num small">
+          NH₄: ${fmtNum(ex.nh4Eff, 1)} · T-N: ${fmtNum(ex.tnEff, 1)}<br/>
+          T-P: ${fmtNum(ex.tpEff, 1)} · FOG: ${fmtNum(ex.fogEff, 1)} · Khí ${fmtNum(ex.blowerLoadPct, 0)}%<br/>
+          ${auditStatusBadgeHtml(ex.overallStatus)}
+        </td>
+        <td class="mono num small">
+          NH₄: ${fmtNum(up.nh4Eff, 1)} · T-N: ${fmtNum(up.tnEff, 1)}<br/>
+          T-P: ${fmtNum(up.tpEff, 1)} · FOG: ${fmtNum(up.fogEff, 1)} · Khí ${fmtNum(up.blowerLoadPct, 0)}%<br/>
+          ${auditStatusBadgeHtml(up.overallStatus)}
+        </td>
+      </tr>`;
+    })
+    .join('');
 
   const powerRowsHtml = POWER_TABLE.map(
     (p) => `
@@ -259,12 +400,15 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
       </div>`
   ).join('');
 
+  const passWqCount = auditReport.waterQualityComparison.filter((w) => w.status === 'pass').length;
+  const totalWqCount = auditReport.waterQualityComparison.length;
+
   return `<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Hồ sơ kỹ thuật HTXLNT 52,8 m³/ngày · ${escapeHtml(PROJECT_INFO.drawingCode)}</title>
+  <title>Hồ sơ Thiết kế Công nghệ &amp; Báo cáo Thẩm tra Độc lập · ${escapeHtml(PROJECT_INFO.drawingCode)}</title>
   <style>
     :root {
       --bg: #f8fafc;
@@ -276,6 +420,8 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
       --sky: #0284c7;
       --teal: #0f766e;
       --emerald: #059669;
+      --amber: #b45309;
+      --rose: #be123c;
     }
     * { box-sizing: border-box; }
     body {
@@ -286,7 +432,7 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
       color: var(--text);
       line-height: 1.5;
     }
-    .container { max-width: 1120px; margin: 0 auto; }
+    .container { max-width: 1180px; margin: 0 auto; }
     .topbar {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
       gap: 16px; background: var(--card); border: 1px solid var(--border);
@@ -311,7 +457,7 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
     }
     .tab-btn.active { background: #0f172a; border-color: #0f172a; color: #fff; }
     .kpi-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px; margin-bottom: 16px;
     }
     .kpi {
@@ -326,8 +472,21 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
     }
     .card h2 {
       margin: 0 0 12px 0; font-size: 15px; font-weight: 700;
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
       border-bottom: 1px solid var(--border-soft); padding-bottom: 8px;
+    }
+    .card h3 { margin: 14px 0 8px; font-size: 13.5px; font-weight: 700; color: #1e293b; }
+    .verdict-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 10px; margin-bottom: 14px;
+    }
+    .verdict-box {
+      background: #f8fafc; border: 1px solid var(--border-soft); border-radius: 8px; padding: 12px 14px;
+      font-size: 12.5px;
+    }
+    .verdict-box.ok { background: #ecfdf5; border-color: #a7f3d0; }
+    .tc-note {
+      margin-top: 5px; padding-top: 4px; border-top: 1px dashed var(--border-soft); color: #334155;
     }
     .snapshot-wrap { text-align: center; }
     .snapshot-wrap img {
@@ -335,13 +494,14 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
       border: 1px solid var(--border-soft); display: block; margin: 0 auto;
     }
     .snapshot-caption { margin-top: 8px; font-size: 12px; color: var(--muted); }
-    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 7px 9px; border-bottom: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
     th { background: #f1f5f9; font-weight: 700; font-size: 11.5px; color: #334155; }
     .num { text-align: right; white-space: nowrap; }
+    .center { text-align: center; white-space: nowrap; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
     .bold { font-weight: 600; }
-    .small { font-size: 11.5px; }
+    .small { font-size: 11.2px; }
     .muted { color: var(--muted); }
     .text-sky { color: var(--sky); }
     .text-teal { color: var(--teal); }
@@ -352,6 +512,7 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
     .badge-sky { background: #e0f2fe; color: #0369a1; }
     .badge-green { background: #dcfce7; color: #166534; }
     .badge-amber { background: #fef3c7; color: #92400e; }
+    .badge-red { background: #ffe4e6; color: #9f1239; }
     .dot {
       display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: middle;
     }
@@ -380,7 +541,7 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
       body { background: #fff; padding: 0; }
       .tabs, .actions { display: none !important; }
       .section.hidden { display: block !important; }
-      .card, .topbar, .kpi { break-inside: avoid; box-shadow: none; }
+      .card, .topbar, .kpi, tr { break-inside: avoid; box-shadow: none; }
     }
   </style>
 </head>
@@ -388,28 +549,28 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
   <div class="container">
     <header class="topbar">
       <div>
-        <h1>Hồ Sơ Kỹ Thuật &amp; Nghiệm Thu 3D — ${escapeHtml(PROJECT_INFO.itemName)}</h1>
+        <h1>Hồ Sơ Thiết Kế Công Nghệ &amp; Báo Cáo Thẩm Tra Độc Lập — ${escapeHtml(PROJECT_INFO.itemName)}</h1>
         <div class="sub">
           ${escapeHtml(PROJECT_INFO.projectName)} · ${escapeHtml(PROJECT_INFO.address)}<br/>
-          Chủ đầu tư: <strong>${escapeHtml(PROJECT_INFO.investor)}</strong> · Nhà thầu: <strong>${escapeHtml(PROJECT_INFO.contractor)}</strong> · Hồ sơ: <span class="mono bold">${escapeHtml(PROJECT_INFO.drawingCode)}</span>
+          Chủ đầu tư: <strong>${escapeHtml(PROJECT_INFO.investor)}</strong> · Tư vấn thiết kế &amp; Nhà thầu: <strong>${escapeHtml(PROJECT_INFO.contractor)}</strong> · Hồ sơ: <span class="mono bold">${escapeHtml(PROJECT_INFO.drawingCode)}</span>
         </div>
       </div>
       <div class="actions">
-        <span class="muted small">Xuất lúc: ${escapeHtml(exportedAtLabel)}</span>
+        <span class="muted small">Xuất lúc: ${escapeHtml(exportedAtLabel)} · Hồ sơ phát hành chính thức</span>
         <button class="btn btn-primary" onclick="window.print()">In / Lưu PDF</button>
       </div>
     </header>
 
     <div class="kpi-grid">
       <div class="kpi">
-        <div class="kpi-label">Công suất thiết kế</div>
-        <div class="kpi-val">${escapeHtml(PROJECT_INFO.peakCapacity)}</div>
-        <div class="kpi-sub">Danh định: ${escapeHtml(PROJECT_INFO.nominalCapacity)} · Qxl = ${escapeHtml(PROJECT_INFO.qxl)}</div>
+        <div class="kpi-label">Kết luận Thẩm tra Độc lập</div>
+        <div class="kpi-val text-emerald">${auditReport.summary.passCount}/${auditReport.auditChecks.length} Hạng mục Đạt</div>
+        <div class="kpi-sub">${passWqCount}/${totalWqCount} chỉ tiêu ${escapeHtml(PROJECT_INFO.waterStandard)} · Kèm đề xuất &amp; lưu ý T&amp;C</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Tiêu chuẩn đầu ra</div>
-        <div class="kpi-val text-emerald">${escapeHtml(PROJECT_INFO.waterStandard)}</div>
-        <div class="kpi-sub">Khí mùi: ${escapeHtml(PROJECT_INFO.odorStandard)}</div>
+        <div class="kpi-label">Công suất &amp; Thủy lực</div>
+        <div class="kpi-val">${escapeHtml(PROJECT_INFO.peakCapacity)}</div>
+        <div class="kpi-sub">Danh định: ${escapeHtml(PROJECT_INFO.nominalCapacity)} · Qxl = ${escapeHtml(PROJECT_INFO.qxl)}</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Cụm bể hợp khối BTCT</div>
@@ -417,25 +578,128 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
         <div class="kpi-sub">${escapeHtml(PROJECT_INFO.slabElevations)}</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Vận hành &amp; Tối ưu 12.11</div>
-        <div class="kpi-val mono">${PROJECT_INFO.totalPowerKwh.toFixed(2)} kWh/ngày</div>
-        <div class="kpi-sub">Tiết kiệm ${PROJECT_INFO.savedPowerWP03.toFixed(2)} kWh/ngày (bỏ bơm WP03) · Hóa chất ${PROJECT_INFO.totalChemVnd.toLocaleString('vi-VN')} đ/ngày</div>
+        <div class="kpi-label">Dự toán OPEX Động (30 ngày)</div>
+        <div class="kpi-val mono">${fmtVnd(opexMonthly.monthlyTotalVnd)} đ/th</div>
+        <div class="kpi-sub">Suất BQ ${fmtVnd(opexMonthly.blendedVndM3)} đ/m³ · Điện ${fmtNum(opexMonthly.blendedKwhM3, 2)} kWh/m³ (EVN 3 giá + 8% VAT)</div>
       </div>
     </div>
 
     <nav class="tabs" id="report-tabs">
       <button class="tab-btn active" data-filter="all">Tất cả nội dung</button>
-      <button class="tab-btn" data-filter="overview">Ảnh 3D &amp; Cụm bể</button>
-      <button class="tab-btn" data-filter="qcvn">QCVN 14 &amp; OPEX</button>
+      <button class="tab-btn" data-filter="audit">Thuyết minh TVTK &amp; Báo cáo Thẩm tra</button>
+      <button class="tab-btn" data-filter="overview">Ảnh 3D, Cụm bể &amp; Thiết bị</button>
+      <button class="tab-btn" data-filter="opex">OPEX Động 24h &amp; Cân chỉnh T&amp;C</button>
       <button class="tab-btn" data-filter="field">Đo 3D (${measurements.length}) &amp; Ghi chú (${annotations.length})</button>
     </nav>
+
+    <!-- UNIFIED FINAL PROJECT DOSSIER: CONSULTANT DESIGN MEMO + INDEPENDENT PEER REVIEW -->
+    <section class="card section" data-group="audit">
+      <h2>
+        <span>01. Báo Cáo Thẩm Tra Độc Lập — Ghi Nhận Thuyết Minh TVTK &amp; Đề Xuất Lưu Ý T&amp;C / Vận Hành</span>
+        ${auditStatusBadgeHtml(auditReport.summary.overallVerdict)}
+      </h2>
+      <p class="small muted" style="margin-top:0;">
+        Tài liệu tổng hợp toàn bộ <strong>Thuyết minh thiết kế &amp; dự trù vận hành thực tế</strong> của Tư vấn thiết kế (${escapeHtml(PROJECT_INFO.contractor)}) kết hợp kết quả kiểm chứng độc lập theo <em>Metcalf &amp; Eddy (5th Ed.) / WEF MOP 35</em> cùng các ý kiến, đề xuất và lưu ý T&amp;C / vận hành tại kịch bản chính thức: <strong>${escapeHtml(activeScenario.scenarioLabel)}</strong>.
+      </p>
+
+      <div class="verdict-grid">
+        <div class="verdict-box ok">
+          <div class="bold text-emerald">Kết luận tổng thể thẩm tra (${auditReport.summary.passCount}/${auditReport.auditChecks.length} hạng mục · ${passWqCount}/${totalWqCount} chỉ tiêu Cột A)</div>
+          <div style="margin-top:4px;">${escapeHtml(auditReport.summary.headline)}</div>
+        </div>
+        <div class="verdict-box">
+          <div class="bold">1. Kết luận kết cấu cụm bể &amp; công nghệ (T01–T07B)</div>
+          <div style="margin-top:4px;">${escapeHtml(auditReport.summary.structuralVerdict)}</div>
+        </div>
+        <div class="verdict-box">
+          <div class="bold">2. Kết luận khung hóa chất 2 cấp &amp; Điều kiện T&amp;C</div>
+          <div style="margin-top:4px;">${escapeHtml(auditReport.summary.chemicalVerdict)}</div>
+        </div>
+      </div>
+
+      <h3>1.1. Ghi Nhận Thuyết Minh TVTK &amp; Ý Kiến Thẩm Tra 08 Hạng Mục Công Nghệ (KT-01 → KT-08)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:58px;">Mã</th>
+              <th style="width:170px;">Hạng mục thẩm tra</th>
+              <th style="width:230px;">Nội dung thuyết minh &amp; dự trù vận hành (TVTK)</th>
+              <th style="width:185px;">Kiểm chứng độc lập &amp; Ngưỡng</th>
+              <th class="center" style="width:92px;">Kết quả</th>
+              <th>Ý kiến thẩm tra, đề xuất &amp; lưu ý T&amp;C / vận hành</th>
+            </tr>
+          </thead>
+          <tbody>${auditCheckRowsHtml}</tbody>
+        </table>
+      </div>
+
+      <h3>1.2. Đối Chiếu Chất Lượng Nước Đầu Ra QCVN 14:2025/BTNMT Cột A (08 Chỉ Tiêu — Gồm FOG)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Chỉ tiêu</th>
+              <th class="num">Đầu vào</th>
+              <th class="num">Thuyết minh TVTK</th>
+              <th class="num text-sky">Kiểm chứng độc lập</th>
+              <th class="num text-emerald">QCVN 14 Cột A</th>
+              <th class="center">Đánh giá</th>
+              <th>Ghi nhận &amp; Nhận xét thẩm tra, lưu ý vận hành</th>
+            </tr>
+          </thead>
+          <tbody>${auditWqRowsHtml}</tbody>
+        </table>
+      </div>
+
+      ${
+        clarificationChecksHtml
+          ? `
+      <h3>1.3. Tổng Hợp Nội Dung Thuyết Minh Thiết Kế &amp; Dự Trù Vận Hành Thực Tế (TVTK)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Hạng mục / Phương án vận hành</th>
+              <th>Công thức / Cơ chế</th>
+              <th>Diễn giải áp dụng thực tế</th>
+              <th>Thông số khóa thiết kế</th>
+              <th>Tiêu chí kiểm soát</th>
+            </tr>
+          </thead>
+          <tbody>${clarificationChecksHtml}</tbody>
+        </table>
+      </div>`
+          : ''
+      }
+    </section>
+
+    <section class="card section" data-group="audit">
+      <h2>
+        <span>02. Mô Phỏng Biên Chịu Tải Thực Tế Siêu Thị Sơ Chế Thịt, Cá, Hải Sản (COD 600 → 850 mg/L)</span>
+        <span class="small muted">Đối chiếu Cụm bể hiện hữu (5,8 m³ MBBR) vs. Nâng cấp không đập bể (7,6 m³ MBBR + Tách mỡ tinh)</span>
+      </h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:220px;">Mức tải siêu thị &amp; Bối cảnh</th>
+              <th class="num">Thông số đầu vào (mg/L)</th>
+              <th class="num">Cụm bể hiện hữu (5,8 m³ MBBR · AB04 112,7 m³/h)</th>
+              <th class="num">Nâng cấp không đập bể (7,6 m³ MBBR 55% + Tách mỡ tinh/DAF)</th>
+            </tr>
+          </thead>
+          <tbody>${stressRowsHtml}</tbody>
+        </table>
+      </div>
+    </section>
 
     ${
       snapshotDataUrl
         ? `
     <section class="card section" data-group="overview">
       <h2>
-        <span>01. Ảnh Chụp Hiện Trạng Mô Hình 3D</span>
+        <span>03. Ảnh Chụp Hiện Trạng Mô Hình 3D</span>
         <span class="small muted">${escapeHtml(activePresetLabel)} · ${escapeHtml(CONCRETE_MODE_LABELS[concreteMode])}</span>
       </h2>
       <div class="snapshot-wrap">
@@ -449,7 +713,7 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
 
     <section class="card section" data-group="overview">
       <h2>
-        <span>02. Bậc Thang Thủy Lực (WL) &amp; Thông Số 9 Ngăn Bể</span>
+        <span>04. Bậc Thang Thủy Lực (WL), Thông Số 9 Ngăn Bể &amp; Diễn Biến Từng Công Đoạn</span>
         <span class="small muted">Tự chảy tràn T03 (2,95m) → T04 (2,90m) → T05 (2,80m)</span>
       </h2>
       <div class="wl-chart">${wlBarsHtml}</div>
@@ -468,10 +732,30 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
           <tbody>${tankRowsHtml}</tbody>
         </table>
       </div>
+
+      <h3>4.1. Cân Bằng Vật Chất Theo Từng Ngăn Bể (Bảng 4.3 — Thuyết Minh Thiết Kế)</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Chỉ tiêu</th>
+              <th class="num">Đầu vào</th>
+              <th class="num">T01A/B</th>
+              <th class="num">T02</th>
+              <th class="num">T03</th>
+              <th class="num">T04</th>
+              <th class="num">T05+FT07</th>
+              <th class="num text-sky">Sau T07B</th>
+              <th class="num text-emerald">QCVN 14 Cột A</th>
+            </tr>
+          </thead>
+          <tbody>${wqStageRowsHtml}</tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card section" data-group="overview">
-      <h2><span>03. Danh Mục Thiết Bị Chính &amp; Hạ Tầng</span></h2>
+      <h2><span>05. Danh Mục Thiết Bị Chính &amp; Hạ Tầng</span></h2>
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -488,34 +772,84 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
       </div>
     </section>
 
-    <section class="card section" data-group="qcvn">
+    <section class="card section" data-group="opex">
       <h2>
-        <span>04. Cân Bằng Vật Chất &amp; Cam Kết Chất Lượng ${escapeHtml(PROJECT_INFO.waterStandard)}</span>
-        <span class="badge badge-green">Đạt 100% Cột A</span>
+        <span>06. Dự Toán Chi Phí Vận Hành Động (24 giờ · EVN 3 Khung Giờ) &amp; Thông Số Cân Chỉnh Bypass T&amp;C</span>
+        <span class="mono small text-sky bold">${fmtVnd(opexMonthly.monthlyTotalVnd)} đ/tháng · ${fmtVnd(opexMonthly.blendedVndM3)} đ/m³</span>
       </h2>
-      <div style="overflow-x:auto;">
+
+      <h3>6.1. Tổng Hợp Ngân Sách Vận Hành Động Tháng Hỗn Hợp (30 ngày: 17 ngày thường + 11 cuối tuần + 2 ngày lễ)</h3>
+      <div style="overflow-x:auto; margin-bottom:14px;">
         <table>
           <thead>
             <tr>
-              <th>Chỉ tiêu</th>
-              <th class="num">Đầu vào</th>
-              <th class="num">T01A/B</th>
-              <th class="num">T02</th>
-              <th class="num">T03</th>
-              <th class="num">T04</th>
-              <th class="num">T05+FT07</th>
-              <th class="num text-sky">Sau T07B</th>
-              <th class="num text-emerald">QCVN 14 Cột A</th>
+              <th>Nhóm ngày vận hành</th>
+              <th class="num">Số ngày/th</th>
+              <th class="num">Lưu lượng (m³/ng)</th>
+              <th class="num">Điện (kWh/ng)</th>
+              <th class="num">Tiền điện (đ/ng)</th>
+              <th class="num">Tiền hóa chất (đ/ng)</th>
+              <th class="num">Tổng OPEX (đ/ng)</th>
+              <th class="num">Suất (đ/m³)</th>
             </tr>
           </thead>
-          <tbody>${wqRowsHtml}</tbody>
+          <tbody>
+            <tr>
+              <td class="bold">Ngày thường (T2–T5)</td>
+              <td class="mono num">${DEFAULT_OPEX_CONFIG.monthlyMix.weekdayDays}</td>
+              <td class="mono num">${fmtNum(opexMonthly.weekdayResult.totals.flowM3Day, 1)}</td>
+              <td class="mono num">${fmtNum(opexMonthly.weekdayResult.totals.totalKwhDay, 1)}</td>
+              <td class="mono num">${fmtVnd(opexMonthly.weekdayResult.totals.elecCostVndDay)} đ</td>
+              <td class="mono num">${fmtVnd(opexMonthly.weekdayResult.totals.chemCostVndDay)} đ</td>
+              <td class="mono num bold">${fmtVnd(opexMonthly.weekdayResult.totals.totalOpexVndDay)} đ</td>
+              <td class="mono num">${fmtVnd(opexMonthly.weekdayResult.totals.totalOpexVndM3)} đ</td>
+            </tr>
+            <tr>
+              <td class="bold">Cuối tuần (T6–CN)</td>
+              <td class="mono num">${DEFAULT_OPEX_CONFIG.monthlyMix.weekendDays}</td>
+              <td class="mono num">${fmtNum(opexMonthly.weekendResult.totals.flowM3Day, 1)}</td>
+              <td class="mono num">${fmtNum(opexMonthly.weekendResult.totals.totalKwhDay, 1)}</td>
+              <td class="mono num">${fmtVnd(opexMonthly.weekendResult.totals.elecCostVndDay)} đ</td>
+              <td class="mono num">${fmtVnd(opexMonthly.weekendResult.totals.chemCostVndDay)} đ</td>
+              <td class="mono num bold">${fmtVnd(opexMonthly.weekendResult.totals.totalOpexVndDay)} đ</td>
+              <td class="mono num">${fmtVnd(opexMonthly.weekendResult.totals.totalOpexVndM3)} đ</td>
+            </tr>
+            <tr>
+              <td class="bold">Ngày Lễ / Cao điểm Siêu thị</td>
+              <td class="mono num">${DEFAULT_OPEX_CONFIG.monthlyMix.holidayDays}</td>
+              <td class="mono num">${fmtNum(opexMonthly.holidayResult.totals.flowM3Day, 1)}</td>
+              <td class="mono num">${fmtNum(opexMonthly.holidayResult.totals.totalKwhDay, 1)}</td>
+              <td class="mono num">${fmtVnd(opexMonthly.holidayResult.totals.elecCostVndDay)} đ</td>
+              <td class="mono num">${fmtVnd(opexMonthly.holidayResult.totals.chemCostVndDay)} đ</td>
+              <td class="mono num bold">${fmtVnd(opexMonthly.holidayResult.totals.totalOpexVndDay)} đ</td>
+              <td class="mono num">${fmtVnd(opexMonthly.holidayResult.totals.totalOpexVndM3)} đ</td>
+            </tr>
+            <tr style="background:#f1f5f9;">
+              <td class="bold">TỔNG THÁNG THỰC TẾ (30 NGÀY · EVN KD TRUNG ÁP 01/11/2026: 2.829/1.577/4.924 đ + 8% VAT)</td>
+              <td class="mono num bold">30</td>
+              <td class="mono num bold">${fmtNum(opexMonthly.monthlyFlowM3, 0)} m³</td>
+              <td class="mono num bold">${fmtNum(opexMonthly.monthlyKwh, 0)} kWh</td>
+              <td class="mono num bold text-sky">${fmtVnd(opexMonthly.monthlyElecVnd)} đ</td>
+              <td class="mono num bold text-emerald">${fmtVnd(opexMonthly.monthlyChemVnd)} đ</td>
+              <td class="mono num bold">${fmtVnd(opexMonthly.monthlyTotalVnd)} đ</td>
+              <td class="mono num bold">${fmtVnd(opexMonthly.blendedVndM3)} đ</td>
+            </tr>
+            <tr>
+              <td class="muted">Ngày thiết kế đỉnh 52,8 m³ theo Thuyết minh (chạy phao thực tế)</td>
+              <td class="mono num muted">—</td>
+              <td class="mono num muted">${fmtNum(opexPeakDay.totals.flowM3Day, 1)}</td>
+              <td class="mono num muted">${fmtNum(opexPeakDay.totals.totalKwhDay, 1)}</td>
+              <td class="mono num muted">${fmtVnd(opexPeakDay.totals.elecCostVndDay)} đ</td>
+              <td class="mono num muted">${fmtVnd(opexPeakDay.totals.chemCostVndDay)} đ</td>
+              <td class="mono num muted">${fmtVnd(opexPeakDay.totals.totalOpexVndDay)} đ</td>
+              <td class="mono num muted">${fmtVnd(opexPeakDay.totals.totalOpexVndM3)} đ</td>
+            </tr>
+          </tbody>
         </table>
       </div>
-    </section>
 
-    <section class="card section" data-group="qcvn">
-      <h2><span>05. Điện Năng Tiêu Thụ &amp; Chi Phí Hóa Chất Hằng Ngày</span></h2>
-      <div style="overflow-x:auto; margin-bottom:16px;">
+      <h3>6.2. Bảng Điện Năng Định Mức Tĩnh (Bảng 5.2) &amp; Khung Hóa Chất Cấp 1 (Bảng 5.3) Để Đối Chiếu</h3>
+      <div style="overflow-x:auto; margin-bottom:14px;">
         <table>
           <thead>
             <tr>
@@ -524,18 +858,18 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
               <th class="num">SL chạy</th>
               <th class="num">kW</th>
               <th class="num">Giờ/ngày</th>
-              <th class="num">kWh/ngày</th>
+              <th class="num">kWh/ngày (ĐM tĩnh)</th>
             </tr>
           </thead>
           <tbody>${powerRowsHtml}</tbody>
         </table>
       </div>
-      <div style="overflow-x:auto;">
+      <div style="overflow-x:auto; margin-bottom:14px;">
         <table>
           <thead>
             <tr>
               <th class="num">STT</th>
-              <th>Hóa chất vận hành</th>
+              <th>Hóa chất vận hành (Định mức Cấp 1 — Bảng 5.3)</th>
               <th class="num">Định mức (kg/m³)</th>
               <th class="num">Khối lượng (kg/ngày)</th>
               <th class="num">Đơn giá</th>
@@ -545,11 +879,27 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
           <tbody>${chemRowsHtml}</tbody>
         </table>
       </div>
+
+      <h3>6.3. Quy Trình Cân Chỉnh Lưu Lượng Nhánh Bypass DOL &amp; Khóa T&amp;C</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Mã thiết bị</th>
+              <th>Cụm thiết bị &amp; Khởi động</th>
+              <th>Lưu lượng chốt T&amp;C</th>
+              <th>Cơ cấu tiết lưu / Bypass</th>
+              <th>Quy trình hiệu chỉnh &amp; nghiệm thu T&amp;C</th>
+            </tr>
+          </thead>
+          <tbody>${bypassRowsHtml}</tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card section" data-group="field">
       <h2>
-        <span>06. Bảng Phép Đo Khoảng Cách Thực Tế Trên Mô Hình 3D</span>
+        <span>07. Bảng Phép Đo Khoảng Cách Thực Tế Trên Mô Hình 3D</span>
         <span class="mono small muted">Tổng số: ${measurements.length} phép đo</span>
       </h2>
       <div style="overflow-x:auto;">${measurementsHtml}</div>
@@ -557,14 +907,14 @@ export function buildTechnicalReportHtml(params: TechnicalReportExportParams): s
 
     <section class="card section" data-group="field">
       <h2>
-        <span>07. Danh Sách Ghim Ghi Chú Hiện Trường 3D</span>
+        <span>08. Danh Sách Ghim Ghi Chú Hiện Trường 3D</span>
         <span class="mono small muted">Tổng số: ${annotations.length} ghim</span>
       </h2>
       <div style="overflow-x:auto;">${annotationsHtml}</div>
     </section>
 
     <footer class="footer">
-      Báo cáo xuất tự động từ Hệ thống mô phỏng BIM/P&amp;ID 3D HTXLNT ${escapeHtml(PROJECT_INFO.drawingCode)} · ${escapeHtml(PROJECT_INFO.contractor)}
+      Hồ sơ Thiết kế Công nghệ &amp; Báo cáo Thẩm tra Độc lập · HTXLNT ${escapeHtml(PROJECT_INFO.drawingCode)} · ${escapeHtml(PROJECT_INFO.contractor)}
     </footer>
   </div>
 

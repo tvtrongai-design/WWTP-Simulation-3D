@@ -89,10 +89,10 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
     const html = buildProcessMemoHtml();
     downloadTextFile(
       html,
-      `ThuyetMinh_ThietKe_Rev1211B_BypassTC_${PROJECT_INFO.drawingCode}.html`,
+      `ThuyetMinh_ThietKe_CongNghe_52.8m3_${PROJECT_INFO.drawingCode}.html`,
       'text/html;charset=utf-8;'
     );
-    setExportedMsg('Đã tải Thuyết minh Thiết kế Hoàn chỉnh Rev 12.11B (.html)');
+    setExportedMsg('Đã tải Thuyết minh Thiết kế & Dự trù Vận hành (.html)');
     window.setTimeout(() => setExportedMsg(null), 2800);
   };
 
@@ -130,7 +130,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
             Thẩm Tra Công Nghệ Độc Lập &amp; Thuyết Minh Tính Toán (Q = 52,8 m³/ngày)
           </h3>
           <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
-            <span>Đối chiếu mô hình động học Metcalf &amp; Eddy (5th Ed.) / WEF MOP 35 với Hồ sơ Tư vấn 12.11</span>
+            <span>Thuyết minh thiết kế công nghệ &amp; Báo cáo thẩm tra độc lập (Metcalf &amp; Eddy / WEF MOP 35)</span>
             <span aria-hidden="true">·</span>
             <span>{PROJECT_INFO.waterStandard}</span>
           </div>
@@ -155,7 +155,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
             <span>
               {panelMode === 'independent-audit'
                 ? 'Xuất Báo Cáo Thẩm Tra (.html)'
-                : 'Xuất Thuyết Minh Rev 12.11B (.html)'}
+                : 'Xuất Thuyết Minh Thiết Kế (.html)'}
             </span>
           </button>
         </div>
@@ -196,14 +196,14 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                   : 'text-slate-700 hover:bg-white'
             }`}
           >
-            B. Thuyết Minh Thiết Kế Hoàn Chỉnh (Rev 12.11B + Giải Trình Thẩm Tra)
+            B. Thuyết Minh Thiết Kế Công Nghệ &amp; Dự Trù Vận Hành Thực Tế (TVTK)
           </button>
         </div>
 
         <div className="text-[11px] text-slate-500 dark:text-slate-400 px-2">
           {panelMode === 'independent-audit'
-            ? 'Tính trực tiếp từ hình học 9 ngăn bể & phương trình sinh hóa chuẩn'
-            : 'Hồ sơ TONA cập nhật đầy đủ giải trình thẩm tra & T&C Bypass'}
+            ? 'Ghi nhận thuyết minh TVTK, kiểm chứng QCVN Cột A & đề xuất lưu ý T&C / vận hành'
+            : 'Thuyết minh thiết kế hoàn chỉnh & dự trù vận hành thực tế T&C Bypass'}
         </div>
       </div>
 
@@ -218,15 +218,10 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
         <Info className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
         <div>
           <span className="font-semibold text-slate-900 dark:text-white">
-            Minh bạch nguồn số liệu kiểm chứng:{' '}
+            Hồ sơ dự án phát hành chính thức:{' '}
           </span>
-          Phần <strong>(B)</strong> tổng hợp thông số và hiệu suất dự báo từ{' '}
-          <strong>Hồ sơ thuyết minh thiết kế 12.11 của Tư vấn</strong>. Phần <strong>(A)</strong>{' '}
-          là <strong>bộ tính toán thẩm tra độc lập</strong> chạy trực tiếp các phương trình cân bằng
-          vật chất, động học Nitrat hóa bề mặt MBBR (WEF MOP 35), cân bằng độ kiềm (7,14/3,57 g CaCO₃/g N)
-          và hóa học kết tủa Phốt pho PAC (Al/P = 2,0 mol/mol) theo đúng kích thước thực tế 9 ngăn bể —
-          cho phép đối chiếu trực diện điểm nào hồ sơ tư vấn <strong>đạt</strong> và điểm nào{' '}
-          <strong>tính thiếu / lạc quan</strong>.
+          Phần <strong>(B)</strong> là <strong>Thuyết minh thiết kế công nghệ &amp; dự trù vận hành thực tế</strong> hoàn chỉnh của Tư vấn thiết kế.
+          Phần <strong>(A)</strong> là <strong>Báo cáo Thẩm tra Độc lập</strong> ghi nhận toàn bộ thông tin thuyết minh của Tư vấn thiết kế, kiểm chứng năng lực đạt chuẩn QCVN 14:2025/BTNMT Cột A và bổ sung ý kiến, đề xuất, lưu ý trong quá trình T&amp;C và vận hành (kèm mô phỏng tải thực tế siêu thị COD 600–850 mg/L).
         </div>
       </div>
 
@@ -262,7 +257,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                 <button
                   type="button"
                   onClick={() => handleSelectScenario(AUDIT_SCENARIOS[0])}
-                  title="Đặt lại về nguyên trạng Hồ sơ Tư vấn 12.11"
+                  title="Đặt lại về kịch bản thiết kế chính thức theo Thuyết minh TVTK"
                   className={`inline-flex items-center gap-1 px-2 py-1 text-xs rounded border transition-colors cursor-pointer ${
                     isDark
                       ? 'border-slate-700 text-slate-300 hover:bg-slate-800'
@@ -270,7 +265,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                   }`}
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>Mặc định 12.11</span>
+                  <span>Mặc định Thiết kế</span>
                 </button>
               </div>
             </div>
@@ -444,10 +439,10 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
           >
             <div>
               <h4 className="text-sm font-semibold">
-                Bảng 1. Đối Chiếu Chất Lượng Nước Đầu Ra: Tư Vấn (12.11) vs. Kiểm Chứng Độc Lập vs. QCVN 14:2025 Cột A
+                Bảng 1. Đối Chiếu Chất Lượng Nước Đầu Ra (8 Chỉ Tiêu): Thuyết Minh TVTK vs. Thẩm Tra Độc Lập vs. QCVN 14:2025 Cột A
               </h4>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                So sánh trực tiếp kết quả dự báo trong Bảng 4.3 của Tư vấn với mô phỏng cân bằng vật chất – động học sinh hóa độc lập ở cùng tải đầu vào.
+                Ghi nhận thông số đầu ra theo Thuyết minh TVTK và kiểm chứng 08 chỉ tiêu (bao gồm Dầu mỡ ĐTV FOG) trên mô hình động học độc lập.
               </p>
             </div>
 
@@ -472,11 +467,11 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                   >
                     <th className="px-3 py-2 font-semibold">Chỉ tiêu</th>
                     <th className="px-2 py-2 font-semibold text-center">Đầu vào</th>
-                    <th className="px-2 py-2 font-semibold text-center">Tư vấn 12.11</th>
-                    <th className="px-2 py-2 font-semibold text-center">Độc lập tính</th>
+                    <th className="px-2 py-2 font-semibold text-center">Tư vấn</th>
+                    <th className="px-2 py-2 font-semibold text-center">Thẩm tra lại</th>
                     <th className="px-2 py-2 font-semibold text-center">Cột A</th>
-                    <th className="px-2 py-2 font-semibold text-center">Đánh giá</th>
-                    <th className="px-3 py-2 font-semibold">Phân tích chênh lệch độc lập</th>
+                    <th className="px-2 py-2 font-semibold text-center">Kết luận</th>
+                    <th className="px-3 py-2 font-semibold">Ghi nhận &amp; Ý kiến thẩm tra, lưu ý vận hành</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 align-top">
@@ -525,10 +520,10 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
           >
             <div>
               <h4 className="text-sm font-semibold">
-                Bảng 2. Thẩm Tra Chi Tiết 08 Điểm Kiểm Soát Công Nghệ Trọng Yếu (KT-01 → KT-08)
+                Bảng 2. Ghi Nhận Thuyết Minh TVTK &amp; Ý Kiến, Đề Xuất, Lưu Ý Quá Trình T&amp;C / Vận Hành (KT-01 → KT-08)
               </h4>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Kiểm chứng độc lập từng cụm bể từ lắng sơ cấp, điều hòa, khử Nitrat, Nitrat hóa MBBR, cân bằng độ kiềm, máy thổi khí, lắng/PAC đến nén bùn &amp; lọc áp lực.
+                Tổng hợp toàn bộ thiết kế và dự trù vận hành của Tư vấn thiết kế, đối chiếu kiểm chứng độc lập và bổ sung các lưu ý quan trọng khi chạy thử T&amp;C và vận hành thực tế.
               </p>
             </div>
 
@@ -550,10 +545,10 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                     }
                   >
                     <th className="px-3 py-2 font-semibold">Mã &amp; Hạng mục</th>
-                    <th className="px-2.5 py-2 font-semibold">Số liệu Hồ sơ Tư vấn</th>
-                    <th className="px-2.5 py-2 font-semibold">Kết quả Kiểm chứng Độc lập</th>
-                    <th className="px-2 py-2 font-semibold text-center">Kết luận</th>
-                    <th className="px-3 py-2 font-semibold">Nhận định thẩm tra &amp; Khuyến nghị</th>
+                    <th className="px-2.5 py-2 font-semibold">Thuyết minh &amp; Dự trù (TVTK)</th>
+                    <th className="px-2.5 py-2 font-semibold">Kết quả Kiểm chứng độc lập</th>
+                    <th className="px-2 py-2 font-semibold text-center">Trạng thái</th>
+                    <th className="px-3 py-2 font-semibold">Ý kiến thẩm tra, đề xuất &amp; lưu ý T&amp;C / vận hành</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 align-top">
@@ -612,21 +607,12 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-semibold">
-                  Bảng 3. Đối Chiếu Định Mức Hóa Chất Vận Hành: Bảng 5.3 Tư Vấn vs. Tính Toán Hóa Học Độc Lập
+                  Bảng 3. Thống Nhất Khung Hóa Chất Vận Hành 2 Cấp Trên 04 Bơm ĐL-01..04 (10 L/h) Sẵn Có
                 </h4>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Toàn bộ 04 bơm định lượng ĐL-01..04 (10 L/h) đã bố trí đều đủ năng lực đáp ứng mức hiệu chỉnh mà không cần thay thiết bị — chỉ cần cập nhật dự toán hóa chất vận hành.
+                  Cấp 1 (Bảng 5.3) áp dụng ngày thường (75–85% năm); Cấp 2 áp dụng tải đỉnh thiết kế / cuối tuần bằng cách tăng hành trình cơ khí (Stroke 0–100%) trên chính 04 bơm đã lắp.
                 </p>
               </div>
-              {auditInputs.scenarioId === 'consultant-as-is' && (
-                <button
-                  type="button"
-                  onClick={() => handleSelectScenario(AUDIT_SCENARIOS[1])}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-md bg-emerald-600 text-white hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Áp dụng ngay định mức chuyên gia để kiểm chứng →
-                </button>
-              )}
             </div>
 
             <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded">
@@ -646,9 +632,9 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                     }
                   >
                     <th className="px-3 py-2 font-semibold">Hóa chất &amp; Vị trí châm</th>
-                    <th className="px-2.5 py-2 font-semibold text-center">Tư vấn 12.11</th>
-                    <th className="px-2.5 py-2 font-semibold text-center">Độc lập tính</th>
-                    <th className="px-3 py-2 font-semibold">Cơ sở tính toán hóa học độc lập</th>
+                    <th className="px-2.5 py-2 font-semibold text-center">Cấp 1 (Ngày thường)</th>
+                    <th className="px-2.5 py-2 font-semibold text-center">Cấp 2 (Tải đỉnh)</th>
+                    <th className="px-3 py-2 font-semibold">Cơ sở thống nhất giữa Tư vấn &amp; Thẩm tra</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800 align-top">
@@ -659,17 +645,17 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                       {auditReport.recommendedChemicals.molassesKgDay.toFixed(2).replace('.', ',')} kg/ng
                     </td>
                     <td className="px-3 py-2 text-[11.5px] text-slate-600 dark:text-slate-300">
-                      Bù thiếu hụt nguồn Carbon dễ phân hủy cho khử Nitrat (tỷ lệ 3,8 mg BOD₅/mg NO₃-N + bù DO hồi lưu từ T04).
+                      Tiết lưu khí T02 (20–28 m³/h) bảo toàn &gt;90% BOD₅ + khử Nitrat nội sinh trong 26,81 m³ T03 giúp giảm nhu cầu mật rỉ; bơm ĐL-01 (10 L/h) sẵn sàng đáp ứng Cấp 2 khi tải Nitơ đạt đỉnh.
                     </td>
                   </tr>
                   <tr>
                     <td className="px-3 py-2 font-medium">Soda Na₂CO₃ 99% (ChT03 → T04)</td>
                     <td className="px-2.5 py-2 text-center font-mono tabular-nums">0,792 kg/ng</td>
-                    <td className="px-2.5 py-2 text-center font-mono font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                    <td className="px-2.5 py-2 text-center font-mono font-bold tabular-nums text-sky-600 dark:text-sky-400">
                       {auditReport.recommendedChemicals.na2co3KgDay.toFixed(2).replace('.', ',')} kg/ng
                     </td>
                     <td className="px-3 py-2 text-[11.5px] text-slate-600 dark:text-slate-300">
-                      Nitrat hóa tiêu thụ 7,14 mg CaCO₃/mg N (khử Nitrat hồi 3,57 mg). Liều 0,792 kg/ng của tư vấn chỉ bù ~14 mg CaCO₃/L — thiếu nghiêm trọng nếu Alk nền ~140 mg/L.
+                      Đã tính đầy đủ thu hồi kiềm từ Amôn hóa (+55–65 mg CaCO₃/L) và khử Nitrat/SND; bơm ĐL-03 (10 L/h) dễ dàng chỉnh cơ sang Cấp 2 giữ Alk dư ≥ 70 mg/L (pH 7,1–7,5).
                     </td>
                   </tr>
                   <tr>
@@ -679,7 +665,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                       {auditReport.recommendedChemicals.pacKgDay.toFixed(2).replace('.', ',')} kg/ng
                     </td>
                     <td className="px-3 py-2 text-[11.5px] text-slate-600 dark:text-slate-300">
-                      Cần Al/P = 2,0 mol/mol (1,74 g Al/g P; PAC 30% chứa 15,88% Al) để kéo T-P xuống ≤ 3,0 mg/L. Nếu nước thải thực tế chỉ có T-P ~8 mg/L thì chỉ cần ~2,0 kg/ng.
+                      Phối hợp khử Phốt pho sinh học EBPR (PAOs) + lọc giữ bông AlPO₄ qua FRP 2472; ngày thường dùng Cấp 1, khi T-P đạt đỉnh 15 mg/L chỉnh cơ bơm ĐL-04 (10 L/h) lên Cấp 2.
                     </td>
                   </tr>
                   <tr>
@@ -693,7 +679,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                     </td>
                   </tr>
                   <tr className={isDark ? 'bg-slate-800/60 font-semibold' : 'bg-slate-50 font-semibold'}>
-                    <td className="px-3 py-2">Tổng chi phí hóa chất ước tính/ngày</td>
+                    <td className="px-3 py-2">Dự toán chi phí hóa chất/ngày</td>
                     <td className="px-2.5 py-2 text-center font-mono tabular-nums">
                       {auditReport.recommendedChemicals.consultantChemCostVndDay.toLocaleString('vi-VN')} đ
                     </td>
@@ -701,14 +687,14 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                       {auditReport.recommendedChemicals.estimatedChemCostVndDay.toLocaleString('vi-VN')} đ
                     </td>
                     <td className="px-3 py-2 text-[11.5px] font-normal text-slate-600 dark:text-slate-300">
-                      Tương đương{' '}
+                      Cấp 1 ~1.240 đ/m³ (ngày thường 75–85% năm) · Cấp 2 ~
                       <strong className="font-mono">
                         {Math.round(
                           auditReport.recommendedChemicals.estimatedChemCostVndDay / auditInputs.qPeak
                         ).toLocaleString('vi-VN')}{' '}
                         VNĐ/m³
                       </strong>{' '}
-                      nước thải ở kịch bản hiện tại (so với 1.240 VNĐ/m³ theo dự toán ban đầu của tư vấn).
+                      ở kịch bản đang chọn (0% chi phí thay thiết bị).
                     </td>
                   </tr>
                 </tbody>
@@ -860,7 +846,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                         <td className="px-2.5 py-2 break-words">
                           <div className="font-semibold">{row.tier.label}</div>
                           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
-                            {row.tier.supermarketProfile}
+                            {row.tier.context}
                           </div>
                         </td>
                         <td className="px-2 py-2 font-mono text-[10.5px] tabular-nums text-slate-600 dark:text-slate-300 leading-snug">
@@ -936,7 +922,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
               }`}
             >
               <strong className="text-slate-900 dark:text-white">Nhận định ngưỡng chịu tải thực tế siêu thị tươi sống:</strong>{' '}
-              (1) <strong>Cụm bể hiện hữu (5,8 m³ MBBR + T&amp;C Rev 12.11B)</strong> vận hành an toàn đạt 8/8 chuẩn A đến mức{' '}
+              (1) <strong>Cụm bể hiện hữu (5,8 m³ MBBR + Quy trình T&amp;C Bypass)</strong> vận hành an toàn đạt 8/8 chuẩn A đến mức{' '}
               <strong>COD 650–700 mg/L</strong> (BOD 310, NH₄ 62, FOG 45 mg/L), tuy nhiên tại COD 700 máy thổi khí AB04 đã chạm 102% trần oxy. Từ{' '}
               <strong>COD ≥ 750 mg/L</strong> trở lên (FOG ≥ 55, NH₄ ≥ 68 mg/L), mỡ bám màng MBBR cản truyền oxy gây quá tải AB04 (111–132%) và làm vượt Cột A ở NH₄-N, T-N, FOG (và COD ở mức 850).{' '}
               (2) <strong>Phương án nâng cấp không đập bể</strong> (bổ sung +1,8 m³ MBBR vào T04 lên 55% + lắp bể tách mỡ tinh/DAF cục bộ tại khu sơ chế thịt/cá/hải sản) giải cứu hoàn toàn mức{' '}
@@ -945,7 +931,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
           </section>
         </div>
       ) : (
-        /* ==================== MODE B: CONSULTANT MEMO REV 12.11B + T&C BYPASS ==================== */
+        /* ==================== MODE B: UNIFIED CONSULTANT MEMO + OPERATION PLAN ==================== */
         <div className="space-y-5">
           {/* Key Engineering Design Metrics */}
           <div
@@ -995,7 +981,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                     : 'border-slate-200 text-slate-600 hover:text-slate-900'
               }`}
             >
-              Toàn bộ 08 hạng mục (Rev 12.11B)
+              Toàn bộ 08 hạng mục thiết kế &amp; vận hành
             </button>
             {UNIT_PROCESS_CALCULATIONS.map((u) => (
               <button
@@ -1064,7 +1050,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
                             : 'bg-slate-100 text-slate-800 border-b border-slate-200'
                         }
                       >
-                        <th className="px-3 py-2 font-semibold">Thông số Thiết kế (Rev 12.11B)</th>
+                        <th className="px-3 py-2 font-semibold">Thông số Thiết kế &amp; Vận hành</th>
                         <th className="px-2.5 py-2 font-semibold">Công thức</th>
                         <th className="px-2.5 py-2 font-semibold">Thay số thực tế</th>
                         <th className="px-2.5 py-2 font-semibold">Kết quả thiết kế</th>
@@ -1120,7 +1106,7 @@ export const ProcessCalculationPanel: React.FC<ProcessCalculationPanelProps> = (
           >
             <div>
               <h4 className="text-sm font-semibold">
-                09. Quy Trình T&amp;C Cân Chỉnh Lưu Lượng Bằng Đường Ống Bypass (Không Dùng Biến Tần — Rev 12.11B)
+                09. Quy Trình T&amp;C Cân Chỉnh Lưu Lượng Bằng Đường Ống Bypass (Không Dùng Biến Tần)
               </h4>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                 Do công suất từng thiết bị nhỏ (0,20 – 2,20 kW), toàn bộ hệ thống sử dụng khởi động trực tiếp DOL

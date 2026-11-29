@@ -7,7 +7,7 @@ import {
 } from './wwtpData';
 import { runSupermarketStressMatrix } from '../utils/independentProcessAudit';
 
-export type BoqCategory = 'equipment' | 'piping' | 'fittings';
+export type BoqCategory = 'equipment' | 'piping' | 'fittings' | 'cables';
 
 export interface BoqItem {
   stt: number;
@@ -33,13 +33,18 @@ export const BOQ_CATEGORY_META: Record<
   },
   piping: {
     roman: 'II',
-    title: 'Vật tư đường ống công nghệ, khí nén, hóa chất, khí mùi & cáp điện',
-    subtitle: 'Bao gồm tuyến ống nhánh Bypass cân chỉnh lưu lượng T&C cho các cụm bơm',
+    title: 'Vật tư đường ống công nghệ, khí nén, hóa chất, khí mùi & ống bảo vệ cáp',
+    subtitle: 'Bao gồm 06 nhánh Bypass T&C DN34 và hệ ống uPVC chống cháy luồn cáp điện',
   },
   fittings: {
     roman: 'III',
-    title: 'Van khóa, van cân chỉnh Bypass T&C, phụ kiện nối ống & hệ giá đỡ/cùm',
-    subtitle: 'Co lơi 90°, co 45° lượn tránh, khớp mềm, cùm Inox 304 lót EPDM & ty ren treo',
+    title: 'Van khóa, van cân chỉnh Bypass T&C, phụ kiện nối ống, đầu cáp & giá đỡ/cùm',
+    subtitle: 'Co lơi 90°, co 45° lượn tránh, khớp mềm, hộp nối IP68, cùm Inox 304 lót EPDM',
+  },
+  cables: {
+    roman: 'IV',
+    title: 'Cáp điện động lực 3P/1P, cáp điều khiển PLC, tín hiệu chống nhiễu & tiếp địa',
+    subtitle: 'Cáp Cu/XLPE/PVC (CXV), CVV, LiYCY 4–20mA & dây nối đất đồng bộ sơ đồ 1 sợi EP',
   },
 };
 
@@ -128,7 +133,7 @@ export const BOQ_ITEMS: BoqItem[] = [
     material: 'Gang đúc / Inox 304',
     unit: 'Cái',
     quantity: 2,
-    note: 'Cân chỉnh lưu lượng IR = 3,0 m³/h bằng van bypass hồi T04 khi T&C',
+    note: 'Cân chỉnh lưu lượng IR = 3,5–4,0 m³/h (mục tiêu 3,8 m³/h) bằng van bypass hồi T04 khi T&C',
     entityId: 'T04',
   },
   {
@@ -255,12 +260,12 @@ export const BOQ_ITEMS: BoqItem[] = [
     stt: 18,
     category: 'equipment',
     code: 'EP / PLC',
-    name: 'Tủ điện điều khiển trung tâm PLC S7-1200 + HMI 7" + Khởi động từ DOL',
-    spec: '380V/3P/50Hz, CPU 1214C + SM1223, 100% khởi động DOL (KHÔNG biến tần), công tơ EM',
+    name: 'Tủ điện điều khiển trung tâm PLC S7-1200 + IoT HMI Kaman KIH-G070-W 7" + Khởi động từ DOL',
+    spec: '380V/3P/50Hz, CPU 1214C + SM1223, HMI Kaman KIH-G070-W (LAN/Wi-Fi EdgeAccess2/RS485), 100% DOL, công tơ EM',
     material: 'Vỏ tủ thép sơn tĩnh điện IP54',
     unit: 'Tủ',
     quantity: 1,
-    note: 'Tự động luân phiên Duty/Standby, bảo vệ mất pha & báo sự cố quá tải',
+    note: 'Tự động luân phiên Duty/Standby, bảo vệ mất pha, giám sát & nạp PLC từ xa qua EdgeAccess2',
     entityId: 'EP',
   },
   {
@@ -390,13 +395,13 @@ export const BOQ_ITEMS: BoqItem[] = [
   {
     stt: 29,
     category: 'piping',
-    code: 'P-EL380',
-    name: 'Ống uPVC chống cháy luồn cáp điện D90/D32 & Cáp động lực/điều khiển CXV',
-    spec: 'Ống uPVC D90 mương KT (18 m), D32/D25 âm sàn nắp bể (38 m) + cáp CXV',
-    material: 'uPVC chống cháy / Đồng PVC',
+    code: 'P-EL-COND',
+    name: 'Ống uPVC chống cháy luồn cáp điện D90/D32/D25 & Ruột gà lõi thép bọc nhựa',
+    spec: 'Ống uPVC D90 mương KT (18 m), D32/D25 âm sàn nắp bể (30 m) & ruột gà D20 (8 m)',
+    material: 'uPVC chống cháy / Thép bọc PVC',
     unit: 'm',
     quantity: 56,
-    note: 'Đi âm giữa sàn BTCT nắp bể -0,125 m; né 100% nắp thăm bảo trì',
+    note: 'Đi âm giữa sàn BTCT nắp bể -0,125 m; né 100% nắp thăm bảo trì (cáp tách riêng ở Phần IV)',
     entityId: 'PIPE_ELECTRICAL',
   },
 
@@ -523,6 +528,118 @@ export const BOQ_ITEMS: BoqItem[] = [
     note: 'Bao gồm toàn bộ thanh trượt bơm chìm, hộp kéo dây IP68 và vật tư phụ hoàn thiện',
     entityId: 'ChT',
   },
+  {
+    stt: 40,
+    category: 'fittings',
+    code: 'ACC-CABLE',
+    name: 'Hộp đấu nối kín nước IP68, đầu siết cáp (Cable Gland PG13.5/PG16) & đầu cosse/ống lồng số',
+    spec: '08 hộp nối IP68 trên thành bể, 48 đầu siết PG kín nước, 120 đầu cosse đồng & ống co nhiệt',
+    material: 'Nhựa ABS IP68 / Đồng mạ thiếc',
+    unit: 'Bộ',
+    quantity: 1,
+    note: 'Đấu nối chuyển tiếp cáp bơm chìm & phao LS ra tuyến cáp mương KT; đánh số khớp cầu đấu X1–X3',
+    entityId: 'EP',
+  },
+
+  // =========================================================================
+  // PHẦN IV: CÁP ĐIỆN ĐỘNG LỰC 3P/1P, CÁP ĐIỀU KHIỂN PLC, TÍN HIỆU & TIẾP ĐỊA
+  // =========================================================================
+  {
+    stt: 41,
+    category: 'cables',
+    code: 'C-CXV-16',
+    name: 'Cáp điện nguồn tổng 3 pha Cu/XLPE/PVC 4×16 mm² (3P+N)',
+    spec: '0,6/1 kV, cấp nguồn từ tủ phân phối chính MSB TTTM đến MCCB tổng 3P-63A tủ EP',
+    material: 'Đồng / XLPE / PVC',
+    unit: 'm',
+    quantity: 35,
+    note: 'Đã gồm 10% dự phòng uốn vòng & ép đầu cosse đồng 16 mm² đấu tủ EP',
+    entityId: 'EP',
+  },
+  {
+    stt: 42,
+    category: 'cables',
+    code: 'C-PE-10',
+    name: 'Cáp đồng tiếp địa an toàn Cu/PVC 1×10 mm² (vàng-xanh)',
+    spec: '0,6/1 kV, nối thanh cái PE & chống sét SPD 40kA tủ EP tới hệ tiếp địa (R ≤ 4 Ω) và vỏ máy',
+    material: 'Đồng / PVC (Vàng-Xanh)',
+    unit: 'm',
+    quantity: 45,
+    note: 'Đẳng thế an toàn cho tủ EP, động cơ bơm cạn FP07A, máy thổi khí AB04 & quạt mùi QH',
+    entityId: 'EP',
+  },
+  {
+    stt: 43,
+    category: 'cables',
+    code: 'C-CXV-4x2.5',
+    name: 'Cáp động lực 3 pha Cu/XLPE/PVC (CXV) 4×2,5 mm²',
+    spec: '0,6/1 kV, cấp nguồn cho 02 máy thổi khí AB04-A/B (2×2,20 kW) và quạt hút mùi QH (1,50 kW)',
+    material: 'Đồng / XLPE / PVC',
+    unit: 'm',
+    quantity: 46,
+    note: 'Tuyến AB04-A/B trong Nhà ĐH (24 m) + Quạt mùi QH trên tháp BH (18 m) + 4 m dự phòng',
+    entityId: 'AB04',
+  },
+  {
+    stt: 44,
+    category: 'cables',
+    code: 'C-CXV-4x1.5',
+    name: 'Cáp động lực 3 pha Cu/XLPE/PVC (CXV) 4×1,5 mm²',
+    spec: '0,6/1 kV, cấp nguồn 17 động cơ bơm/khuấy 3P-380V (0,20–0,90 kW) qua ống âm & mương KT',
+    material: 'Đồng / XLPE / PVC',
+    unit: 'm',
+    quantity: 242,
+    note: 'WP01A (32m), WP01B (28m), WP02 (22m), MX03 (30m), WP04 (28m), WP05 (26m), FP07A (18m), WP07B (20m), DP (16m) + 22m dự phòng',
+    entityId: 'PIPE_ELECTRICAL',
+  },
+  {
+    stt: 45,
+    category: 'cables',
+    code: 'C-CVV-3x1.5',
+    name: 'Cáp nguồn 1 pha Cu/PVC/PVC (CVV) 3×1,5 mm² (L+N+PE)',
+    spec: '300/500V, cấp nguồn 220VAC cho 04 bơm định lượng ĐL01–04, FLOWTECH R250 & chiếu sáng Nhà ĐH',
+    material: 'Đồng / PVC / PVC',
+    unit: 'm',
+    quantity: 75,
+    note: '04 bơm ĐL01–04 (32 m) + nguồn 220V bộ FLOWTECH R250 (15 m) + đèn & ổ cắm bảo trì (28 m)',
+    entityId: 'ChT',
+  },
+  {
+    stt: 46,
+    category: 'cables',
+    code: 'C-CTRL-4x0.75',
+    name: 'Cáp điều khiển nhiều lõi Cu/PVC/PVC (CVV) 4×0,75 mm² (mạch phao 24VDC)',
+    spec: '300/500V, truyền tín hiệu tiếp điểm L/H/HH từ 18 phao LS-01..07B & bồn hóa chất về cầu đấu X2',
+    material: 'Đồng mềm / PVC',
+    unit: 'm',
+    quantity: 130,
+    note: 'Cụm bể T01-A/B (32 m) + T02/T06/T07A/T07B (48 m) + 04 bồn ChT (32 m) + 18 m dự phòng',
+    entityId: 'EP',
+  },
+  {
+    stt: 47,
+    category: 'cables',
+    code: 'C-SIG-2x0.75',
+    name: 'Cáp tín hiệu chống nhiễu LiYCY 2×0,75 mm² & Cáp mạng Cat6A STP (HMI ↔ PLC)',
+    spec: 'Bus RS485 FLOWTECH R250 (ID 1) & Công tơ điện EM-3P (ID 2) về CB 1241 + dự phòng 4–20 mA (30 m) & Cat6A STP (2 m)',
+    material: 'Đồng mạ thiếc / Giáp đồng chống nhiễu',
+    unit: 'm',
+    quantity: 35,
+    note: 'Tuyến RS485 FLOWTECH R250 + EM-3P → CB 1241 PLC (dự phòng AI0 IW64), COM1 HMI dự phòng & LAN Cat6A PLC ↔ HMI',
+    entityId: 'FLOWTECH',
+  },
+  {
+    stt: 48,
+    category: 'cables',
+    code: 'C-PANEL-1.0',
+    name: 'Dây điều khiển mềm nội bộ tủ điện Cu/PVC (CV) 1×1,0 mm² (đủ màu + ống lồng số)',
+    spec: '450/750V, đấu nối mạch 220VAC (đỏ/đen), mạch 24VDC PLC & nguồn Kaman KIH-G070-W (xanh/trắng)',
+    material: 'Đồng mềm nhiều sợi / PVC',
+    unit: 'm',
+    quantity: 120,
+    note: 'Đấu nối cầu đấu X1–X3, công tắc MAN-0-AUTO, PFR, PLC S7-1200 (CPU 1214C + SM1223) & KIH-G070-W',
+    entityId: 'EP',
+  },
 ];
 
 // =========================================================================
@@ -584,10 +701,10 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
   {
     id: 'calc-basis',
     stageNum: '01',
-    title: 'Cơ sở thiết kế, Chế độ lưu lượng & Phân rã Tải lượng đầu vào (Rev 12.11B)',
+    title: 'Cơ sở thiết kế, Chế độ lưu lượng & Phân rã Tải lượng đầu vào',
     entityId: 'PROJECT_INLET',
     roleSummary:
-      'Nước thải sinh hoạt TTTM phát sinh tập trung trong 15,5 giờ mở cửa (07:00–22:30) nhưng cụm sinh học yêu cầu lưu lượng đều 24/24h. Bản cập nhật Rev 12.11B làm rõ ranh giới tải thiết kế trung bình ngày (NH4 = 50 mg/L) với đỉnh ngắn hạn giờ cao điểm (100 mg/L trong 2–3 giờ) và cơ chế thu hồi độ kiềm tự nhiên.',
+      'Nước thải sinh hoạt TTTM phát sinh tập trung trong 15,5 giờ mở cửa (07:00–22:30) nhưng cụm sinh học yêu cầu lưu lượng đều 24/24h. Thuyết minh làm rõ ranh giới tải thiết kế trung bình ngày (NH4 = 50 mg/L) với đỉnh ngắn hạn giờ cao điểm (100 mg/L trong 2–3 giờ) và cơ chế thu hồi độ kiềm tự nhiên.',
     checks: [
       {
         label: 'Lưu lượng thiết kế đỉnh (dự phòng +10%)',
@@ -623,7 +740,7 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
       },
     ],
     expertNote:
-      'Giải trình thẩm tra (Rev 12.11B): Giá trị NH4-N = 100 mg/L trong đề bài là đỉnh tức thời (Peak Hour) 2–3 giờ vào buổi trưa/tối cuối tuần, KHÔNG phải tải trung bình kéo dài 24/24h. Nhờ thời gian lưu điều hòa thực tế tại T02 đạt 12,4 giờ (theo Q_xl = 2,20 m³/h), xung đỉnh Amoni được pha loãng và san phẳng về quanh 55–60 mg/L trước khi sang cụm sinh học. Đồng thời quá trình Amôn hóa ~20 mg/L Nitơ hữu cơ/urê giải phóng thêm 55–65 mg CaCO3/L độ kiềm tự nhiên.',
+      'Cơ sở thiết kế & vận hành thực tế: Giá trị NH4-N = 100 mg/L trong đề bài là đỉnh tức thời (Peak Hour) 2–3 giờ vào buổi trưa/tối cuối tuần, KHÔNG phải tải trung bình kéo dài 24/24h. Nhờ thời gian lưu điều hòa thực tế tại T02 đạt 12,4 giờ (theo Q_xl = 2,20 m³/h), xung đỉnh Amoni được pha loãng và san phẳng về quanh 55–60 mg/L trước khi sang cụm sinh học. Đồng thời quá trình Amôn hóa ~20 mg/L Nitơ hữu cơ/urê giải phóng thêm 55–65 mg CaCO3/L độ kiềm tự nhiên.',
   },
   {
     id: 'calc-t01',
@@ -667,7 +784,7 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
     title: 'Bể Điều hòa lưu lượng tích hợp MBBR — Chế độ Tiết lưu Khí bảo toàn Carbon (T02)',
     entityId: 'T02',
     roleSummary:
-      'Cắt đỉnh lưu lượng 15,5 giờ hoạt động TTTM, duy trì lưu lượng cấp đều 2,20 m³/h suốt 24/24h. Trong Rev 12.11B, làm rõ chế độ tiết lưu khí vận hành thường xuyên (20–28 m³/h, DO ≤ 1,0 mg/L) để KHÔNG đốt cháy nguồn Carbon BOD5 trước khi sang bể Anoxic T03.',
+      'Cắt đỉnh lưu lượng 15,5 giờ hoạt động TTTM, duy trì lưu lượng cấp đều 2,20 m³/h suốt 24/24h, vận hành chế độ tiết lưu khí thường xuyên (20–28 m³/h, DO ≤ 1,0 mg/L) để KHÔNG đốt cháy nguồn Carbon BOD5 trước khi sang bể Anoxic T03.',
     checks: [
       {
         label: 'Thể tích hữu ích, Mực phao thấp & Dự phòng tràn',
@@ -695,7 +812,7 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
       },
     ],
     expertNote:
-      'Giải trình thẩm tra (Rev 12.11B): Con số 45,44 m³/h khí tại T02 là lưu lượng định cỡ tối đa của 10 đĩa EPDM để sục rửa đảo bùn khi cần. Ở chế độ vận hành bình thường sau T&C, van bướm nhánh khí T02 được khóa tiết lưu về 20–28 m³/h (DO ≤ 1,0 mg/L) vừa đủ khuấy chống lắng, vừa bảo toàn >90% BOD5 (tỷ lệ BOD/NO3-N vào T03 đạt ≥ 4,5) mà không lãng phí mật rỉ đường. Phao cạn LS-02(L) cài đặt cốt +0,45 m đảm bảo chìm hoàn toàn họng hút bơm WP02-A/B và vẫn còn ~19% dung tích dự phòng chống tràn.',
+      'Chế độ thiết kế & vận hành thực tế T02: Lưu lượng 45,44 m³/h khí tại T02 là lưu lượng định cỡ tối đa của 10 đĩa EPDM để sục rửa đảo bùn khi cần. Ở chế độ vận hành bình thường sau T&C, van bướm nhánh khí T02 được khóa tiết lưu về 20–28 m³/h (DO ≤ 1,0 mg/L) vừa đủ khuấy chống lắng, vừa bảo toàn >90% BOD5 (tỷ lệ BOD/NO3-N vào T03 đạt ≥ 4,5) mà không lãng phí mật rỉ đường. Phao cạn LS-02(L) cài đặt cốt +0,45 m đảm bảo chìm hoàn toàn họng hút bơm WP02-A/B và vẫn còn ~19% dung tích dự phòng chống tràn.',
   },
   {
     id: 'calc-t03',
@@ -731,7 +848,7 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
       },
     ],
     expertNote:
-      'Giải trình thẩm tra (Rev 12.11B): Do bơm nội tuần hoàn WP04-A/B đã đầu tư sẵn công suất 4,5 m³/h (0,75 kW), khi T&C chỉ cần khép nhẹ van bypass DN34 để nâng lưu lượng tuần hoàn nội từ 3,0 lên 3,5–4,2 m³/h (R_tổng tăng từ 2,73 lên 3,0–3,27) mà KHÔNG tốn thêm 1 đồng chi phí thiết bị. Đồng thời dung tích lớn 26,81 m³ (HRT theo Q_xl tới 12,2 giờ) kích hoạt quá trình khử Nitrat nội sinh giúp giảm đáng kể nhu cầu mật rỉ đường so với bể Anoxic nhỏ truyền thống.',
+      'Phương án vận hành & cân chỉnh lưu lượng T03: Do bơm nội tuần hoàn WP04-A/B đã đầu tư sẵn công suất 4,5 m³/h (0,75 kW), khi T&C chỉ cần khép nhẹ van bypass DN34 để nâng lưu lượng tuần hoàn nội từ 3,0 lên 3,5–4,2 m³/h (R_tổng tăng từ 2,73 lên 3,0–3,27) mà KHÔNG phát sinh thêm chi phí thiết bị. Đồng thời dung tích lớn 26,81 m³ (HRT theo Q_xl tới 12,2 giờ) kích hoạt quá trình khử Nitrat nội sinh giúp giảm đáng kể nhu cầu mật rỉ đường so với bể Anoxic nhỏ truyền thống.',
   },
   {
     id: 'calc-t04',
@@ -775,7 +892,7 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
       },
     ],
     expertNote:
-      'Giải trình thẩm tra (Rev 12.11B): T04 là bể lai IFAS/MBBR (có hoàn lưu bùn RAS 3,0 m³/h) chứ không phải MBBR thuần, nên tổng sinh khối Nitrat hóa bao gồm cả màng bám 2.900 m² lẫn bùn hoạt tính lơ lửng (MLSS ~3.800 mg/L), đồng thời bên trong lớp màng biofilm dày xảy ra quá trình Nitrat hóa – Khử Nitrat đồng thời (SND) loại bỏ thêm 12–18% Nitơ tổng. Ngoài ra, tỷ lệ lấp đầy MBBR hiện tại mới ở 41,67% (5,8 m³), còn dư địa vật lý bổ sung tới +1,8 m³ (lên 7,6 m³ = 55%) ngay trong lòng bể T04 mà không cần sửa kết cấu BTCT nếu tải Amoni/COD siêu thị tăng cao về sau.',
+      'Cơ chế sinh học lai IFAS & dự trù mở rộng T04: T04 là bể lai IFAS/MBBR (có hoàn lưu bùn RAS 3,0 m³/h) chứ không phải MBBR thuần, nên tổng sinh khối Nitrat hóa bao gồm cả màng bám 2.900 m² lẫn bùn hoạt tính lơ lửng (MLSS ~3.800 mg/L), đồng thời bên trong lớp màng biofilm dày xảy ra quá trình Nitrat hóa – Khử Nitrat đồng thời (SND) loại bỏ thêm 12–18% Nitơ tổng. Ngoài ra, tỷ lệ lấp đầy MBBR hiện tại mới ở 41,67% (5,8 m³), còn dư địa vật lý bổ sung tới +1,8 m³ (lên 7,6 m³ = 55%) ngay trong lòng bể T04 mà không cần sửa kết cấu BTCT nếu tải Amoni/COD siêu thị tăng cao về sau.',
   },
   {
     id: 'calc-t05',
@@ -811,7 +928,7 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
       },
     ],
     expertNote:
-      'Giải trình thẩm tra (Rev 12.11B): Hệ thống vận hành theo chu trình Kỵ khí (T01) → Thiếu khí (T03) → Hiếu khí (T04) tạo điều kiện chọn lọc vi khuẩn tích tụ Phốt pho (PAOs, hàm lượng P trong sinh khối đạt 3,0–4,5% VSS thay vì 1,5–2% ở bể Aerotank thường), loại bỏ sinh học được 5,5–7,0 mg P/L trước khi dùng PAC. Do đó liều PAC 30% thực tế chỉ đóng vai trò đánh bóng (polishing); khi nước thải đạt đỉnh T-P = 15 mg/L, bơm ĐL-04 (10 L/h) sẵn sàng tăng hành trình cơ khí lên 3–6 kg PAC/ngày mà không phải nâng cấp thiết bị, đồng thời cột lọc FT07 giữ lại hoàn toàn bông kết tủa AlPO4 mịn.',
+      'Cơ chế khử Phốt pho kết hợp & điều tiết PAC: Hệ thống vận hành theo chu trình Kỵ khí (T01) → Thiếu khí (T03) → Hiếu khí (T04) tạo điều kiện chọn lọc vi khuẩn tích tụ Phốt pho (PAOs, hàm lượng P trong sinh khối đạt 3,0–4,5% VSS thay vì 1,5–2% ở bể Aerotank thường), loại bỏ sinh học được 5,5–7,0 mg P/L trước khi dùng PAC. Do đó liều PAC 30% thực tế chỉ đóng vai trò đánh bóng (polishing); khi nước thải đạt đỉnh T-P = 15 mg/L, bơm ĐL-04 (10 L/h) sẵn sàng tăng hành trình cơ khí lên 3–6 kg PAC/ngày mà không phải nâng cấp thiết bị, đồng thời cột lọc FT07 giữ lại hoàn toàn bông kết tủa AlPO4 mịn.',
   },
   {
     id: 'calc-t06-t07',
@@ -855,12 +972,12 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
       },
     ],
     expertNote:
-      'Giải trình thẩm tra (Rev 12.11B): Hồ sơ chính thức chốt kích thước cột lọc áp lực FT07-A/B là Composite FRP 2472 (D600 × H1800 mm, áp suất thiết kế 10 bar) chứa lớp cát thạch anh phân tầng kết hợp than hoạt tính gáo dừa GAC nhằm đảm bảo vận tốc lọc chuẩn 5,3–10,6 m/h và khử triệt để TSS, COD trơ, màu và cặn Phốt pho mịn. Chu kỳ hút bùn bể T06 được công bố minh bạch: 45–60 ngày ở tải khai thác thực tế 75–80% có xả nước trong (supernatant), và 30–40 ngày nếu chạy liên tục 100% công suất đỉnh 52,8 m³/ngày có châm PAC cao.',
+      'Thông số khóa thiết kế FT07 & dự trù hút bùn T06: Hồ sơ chốt quy cách cột lọc áp lực FT07-A/B là Composite FRP 2472 (D600 × H1800 mm, áp suất thiết kế 10 bar) chứa lớp cát thạch anh phân tầng kết hợp than hoạt tính gáo dừa GAC nhằm đảm bảo vận tốc lọc chuẩn 5,3–10,6 m/h và khử triệt để TSS, COD trơ, màu và cặn Phốt pho mịn. Chu kỳ hút bùn bể T06 dự trù thực tế: 45–60 ngày ở tải khai thác thường 75–80% có xả nước trong (supernatant), và 30–40 ngày nếu chạy liên tục 100% công suất đỉnh 52,8 m³/ngày có châm PAC cao.',
   },
   {
     id: 'calc-addendum-1211b',
     stageNum: '08',
-    title: 'Phụ lục Giải trình Thẩm tra (Rev 12.11B) — Khung Hóa chất 2 Cấp & Ứng phó Siêu thị Tươi sống',
+    title: 'Dự trù Vận hành Thực tế: Khung Hóa chất 2 Cấp & Phương án Ứng phó Tải Siêu thị Tươi sống',
     entityId: 'ChT',
     roleSummary:
       'Thống nhất khung dự toán chi phí hóa chất vận hành 2 cấp (Cấp 1: Trung bình ngày thường theo Bảng 5.3 vs. Cấp 2: Dự phòng tải đỉnh/sơ chế tươi sống trong năng lực sẵn có của 04 bơm ĐL-01..04) và phương án nâng tải không đập bể khi COD siêu thị đạt 650–850 mg/L.',
@@ -891,7 +1008,7 @@ export const UNIT_PROCESS_CALCULATIONS: UnitProcessCalculation[] = [
       },
     ],
     expertNote:
-      'Kết luận tổng hợp Rev 12.11B: Toàn bộ phần xây dựng 9 ngăn bể BTCT (11,4 × 4,6 × 4,0 m), hệ thống cơ điện 100% DOL + Bypass DN34, 04 bơm định lượng ĐL-01..04 (10 L/h) và cụm lọc FT07 (FRP 2472) ĐẠT ĐẦY ĐỦ NĂNG LỰC xử lý QCVN 14:2025 Cột A cho nước thải thiết kế 52,8 m³/ngày (COD 600, NH4 50, T-N 70, T-P 15 mg/L). Trong trường hợp siêu thị triển khai khu sơ chế thịt/cá/hải sản làm COD thực tế tăng lên 750–850 mg/L kèm dầu mỡ 55–75 mg/L, Chủ đầu tư cần lắp bể tách mỡ tinh/DAF cục bộ tại khu sơ chế và tận dụng ngay không gian dự phòng +1,8 m³ giá thể MBBR trong bể T04 (nâng từ 41,67% lên 55%) để bảo đảm chuẩn A bền vững.',
+      'Tổng hợp phương án thiết kế & dự trù vận hành thực tế: Toàn bộ phần xây dựng 9 ngăn bể BTCT (11,4 × 4,6 × 4,0 m), hệ thống cơ điện 100% DOL + Bypass DN34, 04 bơm định lượng ĐL-01..04 (10 L/h) và cụm lọc FT07 (FRP 2472) ĐẠT ĐẦY ĐỦ NĂNG LỰC xử lý QCVN 14:2025 Cột A cho nước thải thiết kế 52,8 m³/ngày (COD 600, NH4 50, T-N 70, T-P 15 mg/L). Trong trường hợp siêu thị triển khai khu sơ chế thịt/cá/hải sản làm COD thực tế tăng lên 750–850 mg/L kèm dầu mỡ 55–75 mg/L, Chủ đầu tư cần lắp bể tách mỡ tinh/DAF cục bộ tại khu sơ chế và tận dụng ngay không gian dự phòng +1,8 m³ giá thể MBBR trong bể T04 (nâng từ 41,67% lên 55%) để bảo đảm chuẩn A bền vững.',
   },
 ];
 
@@ -932,7 +1049,7 @@ export const BYPASS_CALIBRATION_SPECS: BypassCalibrationSpec[] = [
     bypassPipe: 'PVC DN32 (D34) + Van tiết lưu BV-04',
     instrumentCheck: 'Áp kế PI-04 & Đo lưu lượng thể tích T&C',
     tcProcedure:
-      'Theo cập nhật Rev 12.11B, khép nhẹ van bypass BV-04 để duy trì tuần hoàn nội 3,5–4,0 m³/h (tăng từ 3,0 m³/h gốc) giúp nâng tỷ số tuần hoàn tổng lên 3,0–3,2 mà vẫn giữ DO bể T03 < 0,3 mg/L.',
+      'Khép nhẹ van bypass BV-04 để duy trì tuần hoàn nội 3,5–4,0 m³/h (tăng từ 3,0 m³/h cơ sở) giúp nâng tỷ số tuần hoàn tổng lên 3,0–3,2 mà vẫn giữ DO bể T03 < 0,3 mg/L.',
     entityId: 'PIPE_NITRATE',
   },
   {
@@ -971,7 +1088,7 @@ export const BYPASS_CALIBRATION_SPECS: BypassCalibrationSpec[] = [
     bypassPipe: 'Van xả áp an toàn PRV + Cụm van bướm nhánh',
     instrumentCheck: 'Áp kế ống góp PI-AIR & Máy đo DO cầm tay',
     tcProcedure:
-      'Không đóng van chặn khí hoàn toàn khi máy chạy DOL; theo Rev 12.11B, tiết lưu van bướm T02 về 20–28 m³/h (DO ≤ 1,0 mg/L) để bảo toàn BOD5 cho T03 và dồn khí ưu tiên cho bể hiếu khí MBBR T04 (DO = 2,5–3,5 mg/L).',
+      'Không đóng van chặn khí hoàn toàn khi máy chạy DOL; tiết lưu van bướm T02 về 20–28 m³/h (DO ≤ 1,0 mg/L) để bảo toàn BOD5 cho T03 và dồn khí ưu tiên cho bể hiếu khí MBBR T04 (DO = 2,5–3,5 mg/L).',
     entityId: 'AB04',
   },
   {
@@ -1056,7 +1173,7 @@ function escapeHtml(text: string | number): string {
 }
 
 export function buildBoqHtml(items: BoqItem[] = BOQ_ITEMS): string {
-  const categories: BoqCategory[] = ['equipment', 'piping', 'fittings'];
+  const categories: BoqCategory[] = ['equipment', 'piping', 'fittings', 'cables'];
   const sectionsHtml = categories
     .map((cat) => {
       const meta = BOQ_CATEGORY_META[cat];
@@ -1237,7 +1354,7 @@ export function buildProcessMemoHtml(): string {
       const up = stressUpgraded[idx];
       return `
       <tr>
-        <td><strong>${escapeHtml(row.tier.label)}</strong><div style="font-size:10px;color:#475569">${escapeHtml(row.tier.supermarketProfile)}</div></td>
+        <td><strong>${escapeHtml(row.tier.label)}</strong><div style="font-size:10px;color:#475569">${escapeHtml(row.tier.context)}</div></td>
         <td class="mono">${row.tier.codIn} / ${row.tier.bodIn} / ${row.tier.nh4In} / ${row.tier.tnIn} / ${row.tier.fogIn}</td>
         <td class="num">${fmtNum(row.codEff, 0)}</td>
         <td class="num">${fmtNum(row.nh4Eff, 1)}</td>
@@ -1254,7 +1371,7 @@ export function buildProcessMemoHtml(): string {
 <html lang="vi">
 <head>
 <meta charset="UTF-8" />
-<title>Thuyết Minh Thiết Kế Công Nghệ Hoàn Chỉnh (Rev 12.11B) — HTXLNT 52,8 m³/ngày (${escapeHtml(PROJECT_INFO.drawingCode)})</title>
+<title>Thuyết Minh Thiết Kế Công Nghệ &amp; Dự Trù Vận Hành Thực Tế — HTXLNT 52,8 m³/ngày (${escapeHtml(PROJECT_INFO.drawingCode)})</title>
 <style>
   body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; line-height: 1.5; }
   h1 { font-size: 18px; margin: 0 0 6px; text-transform: uppercase; }
@@ -1284,12 +1401,12 @@ export function buildProcessMemoHtml(): string {
 </style>
 </head>
 <body>
-  <h1>Thuyết Minh Thiết Kế Công Nghệ Hoàn Chỉnh (Rev 12.11B) — HTXLNT 52,8 m³/Ngày</h1>
+  <h1>Thuyết Minh Thiết Kế Công Nghệ &amp; Dự Trù Vận Hành Thực Tế — HTXLNT 52,8 m³/Ngày</h1>
   <div class="meta">
     <strong>Dự án:</strong> ${escapeHtml(PROJECT_INFO.projectName)} ·
     <strong>Địa điểm:</strong> ${escapeHtml(PROJECT_INFO.address)} ·
     <strong>Quy chuẩn đầu ra:</strong> ${escapeHtml(PROJECT_INFO.waterStandard)} ·
-    <strong>Phiên bản:</strong> Rev 12.11B (Đã bổ sung đầy đủ giải trình thẩm tra &amp; mô phỏng tải siêu thị)
+    <strong>Hồ sơ:</strong> Thuyết minh thiết kế công nghệ hoàn chỉnh (đã tích hợp dự trù vận hành thực tế, bypass T&amp;C &amp; mô phỏng tải siêu thị)
   </div>
   <div class="kpis">
     <div class="kpi"><span>Công suất thiết kế đỉnh</span><strong>52,8 m³/ngày (2,20 m³/h)</strong></div>
@@ -1300,7 +1417,7 @@ export function buildProcessMemoHtml(): string {
   ${unitSections}
   <section class="unit">
     <h2>09. Chiến lược T&amp;C Cân chỉnh Thủy lực bằng Van Bypass (Không sử dụng Biến tần)</h2>
-    <p class="lead">Toàn bộ động cơ công suất 0,20–2,20 kW vận hành khởi động trực tiếp (DOL 50Hz) giúp giảm chi phí đầu tư, đơn giản hóa bảo trì tủ điện và tăng độ bền trong môi trường ẩm. Lưu lượng thiết kế (đã cập nhật WP04 = 3,5–4,0 m³/h và T02 tiết lưu khí 20–28 m³/h theo Rev 12.11B) được khống chế chính xác qua nhánh bypass hồi lưu có khóa chốt cố định sau T&amp;C:</p>
+    <p class="lead">Toàn bộ động cơ công suất 0,20–2,20 kW vận hành khởi động trực tiếp (DOL 50Hz) giúp giảm chi phí đầu tư, đơn giản hóa bảo trì tủ điện và tăng độ bền trong môi trường ẩm. Lưu lượng thiết kế (WP04 = 3,5–4,0 m³/h và T02 tiết lưu khí 20–28 m³/h) được khống chế chính xác qua nhánh bypass hồi lưu có khóa chốt cố định sau T&amp;C:</p>
     <table style="table-layout:fixed;width:100%">
       <colgroup>
         <col style="width:11%" />

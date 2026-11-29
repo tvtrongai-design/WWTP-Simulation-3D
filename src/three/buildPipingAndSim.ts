@@ -1105,24 +1105,26 @@ export function buildPipingAndSim(
   flowRoutes.push({ curve: t03to04Curve, colorHex: 0x38bdf8, speed: 0.5, count: 5, circuit: 't03_t04', category: 'process', pipeId: 'PIPE_T03_T04' });
 
   // 1g. WP04-A/B Internal Nitrate Recycle T04 → T03 (PVC D60 — 100% straight Tier W1 at Y=-0.44, Z=+0.65)
+  //     Extended to X=+4.85 & discharged submerged at Y=-1.55 into MX03 mixing core (prevents short-circuiting to T03→T04!)
   const nitrateRecycleCurve = addPipeRun(
     pNitrate,
     [
       [1.45, TANK_FLOOR_Y + 0.28, 0.65],
       [1.45, -0.44, 0.65],
-      [4.15, -0.44, 0.65],
-      [4.15, -0.85, 0.65],
+      [4.85, -0.44, 0.65],
+      [4.85, -1.55, 0.65],
     ],
     0.034,
     mats.pipeProcess,
     mats
   );
-  // Check valve + Nitrate recycle regulating valve on straight vertical riser facing T04 manhole (1.60, 1.45)
+  // Check valve + Nitrate recycle regulating valve elevated strictly above T04 aeration wave splash (-0.70m) facing T04 manhole
   addCheckValve(pNitrate, [1.45, -1.04, 0.65], 'y', 0.034, mats);
-  addManualValve(pNitrate, [1.45, -0.78, 0.65], 'y', 'z', 0.034, mats);
+  addManualValve(pNitrate, [1.45, -0.58, 0.65], 'y', 'z', 0.034, mats);
   addCeilingPipeHanger(pNitrate, [1.92, -0.44, 0.65], 'x', 0.034, mats);
   addCeilingPipeHanger(pNitrate, [2.95, -0.44, 0.65], 'x', 0.034, mats);
   addCeilingPipeHanger(pNitrate, [3.82, -0.44, 0.65], 'x', 0.034, mats);
+  addCeilingPipeHanger(pNitrate, [4.55, -0.44, 0.65], 'x', 0.034, mats);
   flowRoutes.push({ curve: nitrateRecycleCurve, colorHex: 0x60a5fa, speed: 0.45, count: 8, circuit: 'wp04_nitrate', category: 'process', pipeId: 'PIPE_NITRATE' });
 
   // 1h. T04 → T05 GRAVITY OVERFLOW (Straight PVC D114 into T05 central stilling well + 8mm screen + PAC mixing tee)
@@ -1147,6 +1149,7 @@ export function buildPipingAndSim(
 
   // 1i. WP05-A/B Sludge Return RAS (T05 → T03) & Excess Sludge Waste WAS (T05 → T06)
   //     100% straight Tier W1 horizontal header at Y=-0.40, Z=+0.24 (62mm below Tier C chem, 180-240mm above Tier G air/odor!)
+  //     Extended to X=+4.65 & discharged submerged at Y=-1.55 into T03 Anoxic mixing core (anti-short-circuiting!)
   const rasCurve = addPipeRun(
     pRas,
     [
@@ -1155,8 +1158,8 @@ export function buildPipingAndSim(
       [-0.3, -2.96, 0.56],   // Steps cleanly North outside the D500 stilling well (290mm clear of well & 540mm clear of T04→T05 inlet!)
       [-0.3, -0.4, 0.56],    // Rises unobstructed to Tier W1 header (200mm West of T05 electrical drop at X=-0.10)
       [-0.3, -0.4, 0.24],
-      [4.25, -0.4, 0.24],
-      [4.25, -0.85, 0.24],
+      [4.65, -0.4, 0.24],
+      [4.65, -1.55, 0.24],
     ],
     0.032,
     mats.pipeRaw,
@@ -1203,6 +1206,8 @@ export function buildPipingAndSim(
     mats.pipeRaw,
     mats
   );
+  addCeilingPipeHanger(pT06Overflow, [-3.95, -0.85, 0.28], 'z', 0.048, mats);
+  addCeilingPipeHanger(pT06Overflow, [-3.95, -0.85, -0.28], 'z', 0.048, mats);
 
   // 1j. T05 Sawtooth Weir → T07A Buffer Tank (Straight PVC D114 at Tier W2 Y=-0.96)
   const t05to07ACurve = addPipeRun(
@@ -1218,6 +1223,7 @@ export function buildPipingAndSim(
     mats.pipeProcess,
     mats
   );
+  addCeilingPipeHanger(pT05T07A, [-1.85, -0.96, -0.22], 'x', 0.052, mats);
   flowRoutes.push({ curve: t05to07ACurve, colorHex: 0x38bdf8, speed: 0.4, count: 6, circuit: 't05_t07a', category: 'process', pipeId: 'PIPE_T05_T07A' });
 
   // =========================================================================
@@ -1249,6 +1255,8 @@ export function buildPipingAndSim(
     mats
   );
   flowRoutes.push({ curve: toFilterSuctionCurve, colorHex: 0x3b82f6, speed: 0.34, count: 12, circuit: 'fp07_suction', category: 'process', pipeId: 'PIPE_FILTER_SUCTION' });
+  addSlottedScreenCap(pFilterSuction, [-3.05, TANK_FLOOR_Y + 0.48, -1.2], mats);
+  addCeilingPipeHanger(pFilterSuction, [-3.05, -0.5, -1.68], 'z', 0.032, mats);
   // Suction isolation valve & rubber flex joint on FP07A-A axial suction
   addManualValve(pFilterSuction, [-0.65, 0.2, -4.9], 'z', 'y', 0.032, mats);
   addFlexJoint(pFilterSuction, [-0.65, 0.2, -5.08], 'z', 0.032, mats);
@@ -1530,7 +1538,7 @@ export function buildPipingAndSim(
       [1.48, -0.25, -2.98],  // Clears Breather (Z=-3.08) before stepping down to Tier 3
       [1.48, -0.375, -2.98], // Steps down above Odor (-0.49) to pass 47mm UNDER Suction & Clean Water (-0.26)
       [1.48, -0.375, -2.69], // Main Trench Tier-3 compressed air distribution lane
-      [0.55, -0.375, -2.69],
+      [0.86, -0.375, -2.69],
     ],
     0.036,
     mats.pipeAir,
@@ -1538,14 +1546,20 @@ export function buildPipingAndSim(
   );
   flowRoutes.push({ curve: airHeaderCurve, colorHex: 0xf472b6, speed: 0.52, count: 6, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
 
-  // Branch down to T02 diffusers — uses 45° offset under Effluent (-0.30) to Tier G1 (Y=-0.56)
-  addPipeTee(gAir, [0.55, -0.375, -2.69], 'x', 'z', 0.036, 0.032, mats.pipeAir);
+  // Branch down to T02 diffusers:
+  // Balancing valve moved out of flooded T02 into grated Technical Trench ([0.71, -0.52, -2.56], handwheel UP!),
+  // enters exact existing North wall sleeve (+0.55, -0.56, -2.20), then lifts via 45° elbow to Y=-0.34 above surge!
+  addPipeTee(gAir, [0.86, -0.375, -2.69], 'x', 'z', 0.036, 0.032, mats.pipeAir);
   const airT02 = addPipeRun(
     gAir,
     [
-      [0.55, -0.375, -2.69],
-      [0.55, -0.56, -2.56],  // 45° offset dipping cleanly 192mm UNDER Effluent (-0.30, Z=-2.46)
-      [0.55, -0.56, -1.55],
+      [0.86, -0.375, -2.69],
+      [0.86, -0.52, -2.56],  // 45° step-down inside trench (180mm clear UNDER Effluent -0.30, 40mm above sand)
+      [0.55, -0.52, -2.56],  // Straight run hosting T02 balancing valve cleanly accessible under trench grate
+      [0.55, -0.56, -2.38],  // Aligns straight into exact existing cast-in-place North wall sleeve (+0.55, -0.56, -2.20)
+      [0.55, -0.56, -1.96],
+      [0.55, -0.34, -1.72],  // 45° upward step inside T02 keeping horizontal joint & ceiling hanger dry above -0.42m surge
+      [0.55, -0.34, -1.55],
       [0.55, TANK_FLOOR_Y + 0.1, -1.55],
       [0.55, TANK_FLOOR_Y + 0.1, -0.65],
     ],
@@ -1553,14 +1567,14 @@ export function buildPipingAndSim(
     mats.pipeAir,
     mats
   );
-  // T02 air flow balancing valve on straight horizontal run inside T02 (270mm clear of North wall & drop elbow)
-  addManualValve(gAir, [0.55, -0.56, -1.82], 'z', 'y', 0.032, mats);
-  addCeilingPipeHanger(gAir, [0.55, -0.56, -1.98], 'z', 0.032, mats);
+  // T02 air flow balancing valve aligned in grated Technical Trench alongside airT04 & airT06 (handwheel UP!)
+  addManualValve(gAir, [0.71, -0.52, -2.56], 'x', 'y', 0.032, mats);
+  addCeilingPipeHanger(gAir, [0.55, -0.34, -1.62], 'z', 0.032, mats);
   flowRoutes.push({ curve: airT02, colorHex: 0xf472b6, speed: 0.58, count: 6, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
 
   // Branch across T02 → T04 MBBR diffusers:
-  // Water pipes RAS (Y=-0.40, Z=+0.24) & NITRATE (Y=-0.44, Z=+0.65) stay 100% STRAIGHT;
-  // Compressed air line executes a clean twin-45° downward detour loop (Y=-0.48 → -0.64 → -0.48) UNDER both water lines!
+  // Enters exact existing North & Center sleeves at Y=-0.48, lifts to Y=-0.34 across T02 above surge waves,
+  // and inside T04 executes twin-45° downward detour (Y=-0.48 → -0.64 → -0.48) UNDER straight RAS (-0.40) & NITRATE (-0.44)!
   addPipeTee(gAir, [1.48, -0.375, -2.69], 'x', '-z', 0.036, 0.036, mats.pipeAir);
   const airT04 = addPipeRun(
     gAir,
@@ -1568,7 +1582,11 @@ export function buildPipingAndSim(
       [1.48, -0.375, -2.69],
       [2.1, -0.375, -2.69],
       [2.1, -0.48, -2.56],   // 45° offset dipping cleanly 112mm UNDER Effluent (-0.30, Z=-2.46)
-      [2.1, -0.48, 0.08],    // Straight across T02 & center wall sleeve into T04
+      [2.1, -0.48, -1.96],   // Straight through exact existing North wall sleeve (+2.10, -0.48, -2.20)
+      [2.1, -0.34, -1.8],    // 45° upward step inside T02 clearing surge waves (-0.42m)
+      [2.1, -0.34, -0.4],
+      [2.1, -0.48, -0.24],   // 45° return aligning straight into exact existing Center wall sleeve (+2.10, -0.48, 0.00)
+      [2.1, -0.48, 0.08],    // Into T04 headspace
       [2.1, -0.64, 0.18],    // 45° bend dipping cleanly UNDER straight RAS (Y=-0.40, Z=+0.24) & NITRATE (Y=-0.44, Z=+0.65)!
       [2.1, -0.64, 0.76],    // Runs 134–176mm clear below both straight water lines
       [2.1, -0.48, 0.88],    // 45° return bend rising back up after clearing NITRATE
@@ -1583,8 +1601,8 @@ export function buildPipingAndSim(
   // T04 air regulating valve directly on straight Technical Trench run (handwheel facing UP toward trench grate!)
   addManualValve(gAir, [1.79, -0.375, -2.69], 'x', 'y', 0.032, mats);
   // Standard Inox 304 ceiling drop-rod hangers supporting T04 air line & wave valley between RAS and NITRATE crossings
-  addCeilingPipeHanger(gAir, [2.1, -0.48, -1.78], 'z', 0.032, mats);
-  addCeilingPipeHanger(gAir, [2.1, -0.48, -0.55], 'z', 0.032, mats);
+  addCeilingPipeHanger(gAir, [2.1, -0.34, -1.55], 'z', 0.032, mats);
+  addCeilingPipeHanger(gAir, [2.1, -0.34, -0.65], 'z', 0.032, mats);
   addCeilingPipeHanger(gAir, [2.1, -0.64, 0.45], 'z', 0.032, mats);
   addCeilingPipeHanger(gAir, [2.1, -0.48, 0.96], 'z', 0.032, mats);
   flowRoutes.push({ curve: airT04, colorHex: 0xf472b6, speed: 0.58, count: 8, circuit: 'air', category: 'air', pipeId: 'PIPE_AIR_DIST' });
@@ -1595,7 +1613,7 @@ export function buildPipingAndSim(
   addPipeRun(
     gAir,
     [
-      [0.55, -0.375, -2.69],
+      [0.86, -0.375, -2.69],
       [-2.72, -0.375, -2.69],
       [-2.72, -0.48, -2.56],  // 45° offset dipping cleanly UNDER WP01B (-0.36, Z=-2.48)
       [-2.72, -0.48, 0.34],   // Straight across T07A (clear of wall -2.558 & LS-07A -2.88) into T06
@@ -1619,37 +1637,55 @@ export function buildPipingAndSim(
 
   // =========================================================================
   // 4. ODOR EXTRACTION & SUB-SLAB TANK VENTILATION (100% CLOSED-LOOP → QH → BH)
-  //    Tier G2 inside tanks (Y = -0.58..-0.62) detouring cleanly UNDER all straight water pipes,
-  //    transitioning to Tier-4 Trench Collector (Z=-2.99, Y=-0.49) via 45° elbows & sanitary tees!
-  //    ALL odor branch balancing dampers aligned cleanly in the grated Technical Trench (Z=-2.72, handwheel UP)!
+  //    KEEPING ALL EXISTING WALL SLEEVE COORDINATES UNCHANGED:
+  //    - Inside tanks, wherever an odor pipe dips under water/sludge lines (Y=-0.60/-0.62),
+  //      it IMMEDIATELY climbs back up via 45° elbows & hugs TIGHT against the cover slab soffit
+  //      (Y = -0.300..-0.320, 22mm below soffit -0.250), keeping EVERY intake hood high above water & surge!
+  //    - Also hugs soffit across T02 surge zone (-0.42m wave crests) and covers T03 North + South!
   // =========================================================================
 
-  // Main suction route (West segment: T01-A/B → Trench Tier 4 Z=-2.99, Y=-0.49 → Bridge X=+1.84 → QH Fan)
+  // Main suction route (West segment: T01-A/B ceiling-hugged at Y=-0.320, stepping to Y=-0.49 ONLY at fixed sleeves
+  // → Trench Tier 4 Z=-2.99, Y=-0.49 → Bridge X=+1.84 → QH Fan)
+  addSubSlabVentIntake(gOdor, -4.9, 0.92, mats, -0.36);
   const odorMainCurve = addPipeRun(
     gOdor,
     [
-      [-4.9, -0.49, 0.6],
-      [-4.9, -0.49, -2.99], // Straight out T01-A/T01-B (300mm West of WP01B & SLUDGE_01A) into Tier-4 trench header
-      [1.84, -0.49, -2.99], // Runs East cleanly to South-East Bridge Trench (no duplicate pipe!)
-      [1.84, -0.49, -4.34], // Bridge Trench East lane
-      [1.84, 0.36, -4.34],  // Low riser up ONLY to QH fan axis Y=+0.36
-      [1.84, 0.36, -5.1],   // Hugs East wall directly to QH centerline
-      [1.56, 0.36, -5.1],   // Straight axial entry into QH rubber flex collar (1.57, 0.36, -5.10)
+      [-4.9, -0.32, 0.92],   // T01-A ceiling-hugged intake (clear of manhole -4.95,+1.45 & 1.4m above water!)
+      [-4.9, -0.32, 0.42],   // Hugs slab soffit (-0.250) cleanly
+      [-4.9, -0.49, 0.25],   // 45° elbow aligning straight through exact Center wall sleeve (-4.90, -0.49, 0.00)
+      [-4.9, -0.49, -0.24],
+      [-4.9, -0.32, -0.41],  // 45° elbow rising right back up tight to T01-B slab soffit (Y=-0.320)
+      [-4.9, -0.32, -1.84],  // Ceiling-hugged across T01-B (hosts T01-B intake at Z=-1.35)
+      [-4.9, -0.49, -2.01],  // 45° elbow aligning straight through exact North wall sleeve (-4.90, -0.49, -2.20)
+      [-4.9, -0.49, -2.99],  // Into Tier-4 Main Trench odor collector
+      [1.84, -0.49, -2.99],  // Runs East cleanly to South-East Bridge Trench (no duplicate pipe!)
+      [1.84, -0.49, -4.34],  // Bridge Trench East lane
+      [1.84, 0.36, -4.34],   // Low riser up ONLY to QH fan axis Y=+0.36
+      [1.84, 0.36, -5.1],    // Hugs East wall directly to QH centerline
+      [1.56, 0.36, -5.1],    // Straight axial entry into QH rubber flex collar (1.57, 0.36, -5.10)
     ],
     0.048,
     mats.pipeOdor,
     mats
   );
+  // T01-B ceiling-hugged suction hood directly on the -0.320 trunk (clear of WP01B Z=-1.25 & manhole Z=-1.45)
+  addSubSlabVentIntake(gOdor, -4.9, -1.35, mats, -0.36);
+  addCeilingPipeHanger(gOdor, [-4.9, -0.32, 0.68], 'z', 0.048, mats);
+  addCeilingPipeHanger(gOdor, [-4.9, -0.32, -0.85], 'z', 0.048, mats);
+  addCeilingPipeHanger(gOdor, [-4.9, -0.32, -1.62], 'z', 0.048, mats);
   // T01-A/B odor balancing damper directly inside grated Technical Trench (270mm South of -2.99 elbow!)
   addManualValve(gOdor, [-4.9, -0.49, -2.72], 'z', 'y', 0.042, mats);
   flowRoutes.push({ curve: odorMainCurve, colorHex: 0xc084fc, speed: 0.44, count: 14, circuit: 'odor_chem', category: 'odor', pipeId: 'PIPE_ODOR' });
 
-  // East odor collector extension (T03 → joins main collector cleanly at Sanitary Tee X=+1.84)
+  // East odor collector extension (T03 North + South ceiling-hugged → exact sleeve X=+4.20, Y=-0.49 → Trench Tea X=+1.84)
   addPipeTee(gOdor, [1.84, -0.49, -2.99], 'x', '-z', 0.048, 0.048, mats.pipeOdor);
+  addSubSlabVentIntake(gOdor, 4.2, -0.95, mats, -0.36);
   addPipeRun(
     gOdor,
     [
-      [4.2, -0.49, -1.6],
+      [4.2, -0.32, -0.95],   // T03 North ceiling-hugged suction point (260mm above peak water -0.67!)
+      [4.2, -0.32, -1.8],    // Hugs T03 slab soffit (-0.250) cleanly
+      [4.2, -0.49, -1.98],   // 45° elbow aligning straight through exact North wall sleeve (+4.20, -0.49, -2.20)
       [4.2, -0.49, -2.99],
       [1.84, -0.49, -2.99],
     ],
@@ -1657,6 +1693,22 @@ export function buildPipingAndSim(
     mats.pipeOdor,
     mats
   );
+  // T03 South-zone ceiling-hugged branch (X=+5.10, East of RAS/NITRATE terminations & strictly between North/South manholes!)
+  addPipeTee(gOdor, [4.2, -0.32, -0.95], 'z', 'x', 0.048, 0.03, mats.pipeOdor);
+  addSubSlabVentIntake(gOdor, 5.1, 0.92, mats, -0.345);
+  addPipeRun(
+    gOdor,
+    [
+      [4.2, -0.305, -0.95],
+      [5.1, -0.305, -0.95],
+      [5.1, -0.305, 0.92],
+    ],
+    0.03,
+    mats.pipeOdor,
+    mats
+  );
+  addCeilingPipeHanger(gOdor, [4.2, -0.32, -1.4], 'z', 0.048, mats);
+  addCeilingPipeHanger(gOdor, [5.1, -0.305, 0.1], 'z', 0.03, mats);
   // T03 odor balancing damper on straight Trench collector (550mm West of 4.20 elbow, handwheel UP!)
   addManualValve(gOdor, [3.65, -0.49, -2.99], 'x', 'y', 0.044, mats);
 
@@ -1669,30 +1721,24 @@ export function buildPipingAndSim(
   condensateCap.position.set(1.84, 0.08, -4.44);
   gOdor.add(condensateCap);
 
-  // T01-B headspace vertical suction riser tying cleanly via Sanitary Tee into shared X=-4.90 odor line
-  addPipeTee(gOdor, [-4.9, -0.49, -1.75], 'z', '-y', 0.048, 0.035, mats.pipeOdor);
-  addSubSlabVentIntake(gOdor, -4.9, -1.75, mats, -0.78);
+  // Shared T06 + T07A Odor Suction Branch along X=-3.28 (clear of T07A/T07B concrete wall at X=-2.558):
+  // In T06: dips under SLUDGE_01A (-0.44, Z=+0.52) at Y=-0.60, then bends UP via 45° elbow tight to slab soffit (Y=-0.305)!
+  // In T07A: exits Center sleeve (-0.60), bends UP via 45° elbow tight to soffit (Y=-0.305) past T07A intake (Z=-1.15),
+  // then drops to exact existing North wall sleeve (-3.28, -0.60, -2.20) → Trench Tier-4 (-0.49)!
+  addSubSlabVentIntake(gOdor, -3.28, 1.35, mats, -0.345);
+  addSubSlabVentIntake(gOdor, -3.28, -1.15, mats, -0.345);
   addPipeRun(
     gOdor,
     [
-      [-4.9, -0.78, -1.75],
-      [-4.9, -0.49, -1.75],
-    ],
-    0.035,
-    mats.pipeOdor,
-    mats
-  );
-
-  // Shared T06 + T07A Odor Suction Branch along X=-3.28 (completely clear of T07A/T07B concrete wall at X=-2.558!)
-  // Runs at Tier G2 (Y=-0.60) passing 96mm UNDER SLUDGE_01A (-0.44) & 170mm ABOVE T06_OVERFLOW (-0.85),
-  // picks up T07A intake via Sanitary Tee, then rises via 45° elbow into Trench Tier-4 (-0.49)!
-  addSubSlabVentIntake(gOdor, -3.28, 1.25, mats, -0.6);
-  addPipeRun(
-    gOdor,
-    [
-      [-3.28, -0.6, 1.25],
-      [-3.28, -0.6, -2.26],   // Clears SLUDGE_01A (-0.44) by 96mm & T06_OVERFLOW (-0.85) by 170mm
-      [-3.28, -0.49, -2.38],  // 45° elbow rising into Tier-4 Trench plane (100mm above Backwash -0.59, 64mm below WP01B -0.36)
+      [-3.28, -0.305, 1.35],  // T06 ceiling-hugged suction hood (370mm above T06 water!)
+      [-3.28, -0.305, 0.96],  // Hugs slab soffit (-0.250)
+      [-3.28, -0.6, 0.7],     // 45° elbow dipping 96mm UNDER straight SLUDGE_01A (-0.44, Z=+0.52) & 170mm ABOVE T06_OVERFLOW
+      [-3.28, -0.6, -0.24],   // Straight through exact existing Center wall sleeve (-3.28, -0.60, 0.00)
+      [-3.28, -0.305, -0.5],  // 45° elbow climbing right back up tight to T07A slab soffit (Y=-0.305)
+      [-3.28, -0.305, -1.78], // Ceiling-hugged across T07A (clear of manhole -3.03,-1.45 & hosts intake at Z=-1.15)
+      [-3.28, -0.6, -2.02],   // 45° elbow aligning straight through exact North wall sleeve (-3.28, -0.60, -2.20)
+      [-3.28, -0.6, -2.26],
+      [-3.28, -0.49, -2.38],  // 45° elbow rising into Tier-4 Trench plane (100mm above Backwash, 64mm below WP01B)
       [-3.28, -0.49, -2.99],  // Ties into Main Trench Odor Header via Sanitary Tee
     ],
     0.032,
@@ -1700,33 +1746,26 @@ export function buildPipingAndSim(
     mats
   );
   addPipeTee(gOdor, [-3.28, -0.49, -2.99], 'x', 'z', 0.048, 0.032, mats.pipeOdor);
-  // T06/T07A odor balancing damper centered on straight Trench run (Z=-2.84: 150mm clear of air header & odor tee!)
   addManualValve(gOdor, [-3.28, -0.49, -2.84], 'z', 'y', 0.032, mats);
-  // T07A headspace suction stub tying into the shared X=-3.28 branch via Sanitary Tee
-  addPipeTee(gOdor, [-3.28, -0.6, -1.78], 'z', '-y', 0.032, 0.026, mats.pipeOdor);
-  addSubSlabVentIntake(gOdor, -3.28, -1.78, mats, -0.76);
-  addPipeRun(
-    gOdor,
-    [
-      [-3.28, -0.76, -1.78],
-      [-3.28, -0.6, -1.78],
-    ],
-    0.026,
-    mats.pipeOdor,
-    mats
-  );
+  addCeilingPipeHanger(gOdor, [-3.28, -0.305, 1.15], 'z', 0.032, mats);
+  addCeilingPipeHanger(gOdor, [-3.28, -0.305, -0.82], 'z', 0.032, mats);
+  addCeilingPipeHanger(gOdor, [-3.28, -0.305, -1.48], 'z', 0.032, mats);
 
-  // T02 & T07B direct north-row headspace odor suction taps at Tier-4 (Y=-0.49, zero water pipe crossings!)
-  const northRowOdorTaps: [number, number, number][] = [
-    [-2.3, -0.49, -1.78],  // T07B headspace suction (108mm East of T07A/T07B wall, 160mm West of Electrical)
-    [1.0, -0.49, -1.75],   // T02 headspace suction (450mm East of airT02, 160mm West of PAC)
+  // T02 & T07B direct north-row headspace odor suction taps:
+  // Exit exact existing North wall sleeves (-0.49) and immediately climb via 45° elbow to Y=-0.300 tight under slab soffit!
+  // Keeps T02 intake screen (-0.390) strictly above maximum surge wave crest (-0.418m)!
+  const northRowOdorTaps: [number, number][] = [
+    [-2.3, -1.45],  // T07B ceiling-hugged suction (108mm East of T07A/T07B wall, 380mm West of manhole)
+    [1.0, -1.45],   // T02 ceiling-hugged suction (high above -0.42m peak surge wave!)
   ];
-  northRowOdorTaps.forEach(([ox, oy, oz]) => {
-    addSubSlabVentIntake(gOdor, ox, oz, mats, oy - 0.04);
+  northRowOdorTaps.forEach(([ox, oz]) => {
+    addSubSlabVentIntake(gOdor, ox, oz, mats, -0.34);
     addPipeRun(
       gOdor,
       [
-        [ox, oy, oz],
+        [ox, -0.3, oz],
+        [ox, -0.3, -1.8],
+        [ox, -0.49, -1.98],   // 45° step aligning straight through exact existing North wall sleeve (-0.49, Z=-2.20)
         [ox, -0.49, -2.99],
       ],
       0.028,
@@ -1734,42 +1773,40 @@ export function buildPipingAndSim(
       mats
     );
     addPipeTee(gOdor, [ox, -0.49, -2.99], 'x', 'z', 0.048, 0.028, mats.pipeOdor);
-    // Odor balancing damper aligned on straight grated Technical Trench run (Z=-2.84: 150mm clear of air header & odor tee!)
     addManualValve(gOdor, [ox, -0.49, -2.84], 'z', 'y', 0.028, mats);
+    addCeilingPipeHanger(gOdor, [ox, -0.3, -1.62], 'z', 0.028, mats);
   });
 
-  // T04 & T05 South-row closed-loop odor suction branches:
-  // Route at Tier G2 (Y=-0.62) dipping cleanly UNDER straight RAS (-0.40) & NITRATE (-0.44),
-  // then rise via 45° elbows inside T02 to Tier-4 (-0.49) entering the Main Trench Odor Header!
-  const southRowOdorTaps: [number, number, number][] = [
-    [0.35, -0.62, 1.72],   // T05 headspace suction (clears T04_T05 -0.87 above & RAS -0.40 below!)
-    [2.38, -0.62, 1.72],   // T04 headspace suction (280mm East of airT04, clears NITRATE -0.44 & RAS -0.40 below!)
+  // T05 & T04 South-row closed-loop odor suction branches:
+  // Dip cleanly UNDER straight water pipes RAS (-0.40, Z=+0.24) & NITRATE (-0.44, Z=+0.65) at Y=-0.62,
+  // then IMMEDIATELY climb back up via 45° elbows to Y=-0.300 tight under slab soffit in BOTH T04/T05 AND T02!
+  const southRowOdorSpecs: { x: number; intakeZ: number; southKneeZ: number; diveStartZ: number }[] = [
+    { x: 0.35, intakeZ: 1.55, southKneeZ: 0.72, diveStartZ: 0.4 }, // T05: clears RAS (Z=+0.24) then hugs soffit above T04_T05 (-0.87)
+    { x: 2.38, intakeZ: 1.72, southKneeZ: 1.11, diveStartZ: 0.79 }, // T04: clears NITRATE (Z=+0.65) & RAS (Z=+0.24) then hugs soffit
   ];
-  southRowOdorTaps.forEach(([ox, oy, oz]) => {
-    addSubSlabVentIntake(gOdor, ox, oz, mats, oy - 0.04);
+  southRowOdorSpecs.forEach(({ x: ox, intakeZ, southKneeZ, diveStartZ }) => {
+    addSubSlabVentIntake(gOdor, ox, intakeZ, mats, -0.34);
     addPipeRun(
       gOdor,
       [
-        [ox, oy, oz],
-        [ox, oy, -0.22],       // Crosses center wall cleanly at Y=-0.62 (118-160mm clear below straight water lines!)
-        [ox, -0.49, -0.36],    // 45° elbow rising smoothly to Tier-4 inside T02 headspace
-        [ox, -0.49, -2.99],    // Ties into Main Trench Odor Header via Sanitary Tee
+        [ox, -0.3, intakeZ],     // Ceiling-hugged suction hood tight under slab soffit (-0.250)
+        [ox, -0.3, southKneeZ],  // Hugs soffit cleanly
+        [ox, -0.62, diveStartZ], // 45° bend dipping 118–160mm UNDER straight RAS (-0.40) & NITRATE (-0.44)
+        [ox, -0.62, -0.22],      // Straight through exact existing Center wall sleeve (Y=-0.62, Z=0.00)
+        [ox, -0.3, -0.52],       // 45° elbow climbing right back up tight to T02 slab soffit (high above -0.42m surge!)
+        [ox, -0.3, -1.78],       // Ceiling-hugged traverse across T02
+        [ox, -0.49, -1.98],      // 45° elbow aligning straight through exact North wall sleeve (Y=-0.49, Z=-2.20)
+        [ox, -0.49, -2.99],      // Ties into Main Trench Odor Header via Sanitary Tee
       ],
       0.028,
       mats.pipeOdor,
       mats
     );
     addPipeTee(gOdor, [ox, -0.49, -2.99], 'x', 'z', 0.048, 0.028, mats.pipeOdor);
-    // Odor balancing damper aligned on straight grated Technical Trench run (Z=-2.84: 150mm clear of air header & odor tee!)
     addManualValve(gOdor, [ox, -0.49, -2.84], 'z', 'y', 0.028, mats);
-    // Standard Inox 304 ceiling drop-rod pipe hangers supporting South-row odor branches inside T02 & T04/T05
-    addCeilingPipeHanger(gOdor, [ox, -0.49, -1.2], 'z', 0.028, mats);
-    addCeilingPipeHanger(gOdor, [ox, oy, ox < 1 ? 0.72 : 1.25], 'z', 0.028, mats);
+    addCeilingPipeHanger(gOdor, [ox, -0.3, -1.15], 'z', 0.028, mats);
+    addCeilingPipeHanger(gOdor, [ox, -0.3, (intakeZ + southKneeZ) * 0.5], 'z', 0.028, mats);
   });
-  // Standard ceiling drop-rod pipe hangers on West odor trunk (T01-A/B) & T06/T07A branch
-  addCeilingPipeHanger(gOdor, [-4.9, -0.49, -0.7], 'z', 0.048, mats);
-  addCeilingPipeHanger(gOdor, [-3.28, -0.6, -0.8], 'z', 0.032, mats);
-  addCeilingPipeHanger(gOdor, [-3.28, -0.6, 0.92], 'z', 0.032, mats);
 
   // =========================================================================
   // 5. FOUR COMPLETELY INDEPENDENT CHEMICAL DOSING LINES (ĐL-01..04 — ZERO MERGING!)

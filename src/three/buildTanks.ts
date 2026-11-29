@@ -642,11 +642,11 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
     surfGeo.rotateX(-Math.PI / 2);
 
     const surfMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(tank.waterColor).lerp(new THREE.Color(0xffffff), 0.28),
-      roughness: 0.08,
-      metalness: 0.22,
+      color: new THREE.Color(tank.waterColor).lerp(new THREE.Color(0xffffff), 0.14),
+      roughness: 0.09,
+      metalness: 0.2,
       transparent: true,
-      opacity: Math.min(0.9, tank.waterOpacity + 0.22),
+      opacity: Math.min(0.92, tank.waterOpacity + 0.16),
       depthWrite: false,
     });
     surfMat.customProgramCacheKey = () => 'wwtp-water-wave-v2';
@@ -709,12 +709,12 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
           '#include <color_fragment>',
           /* glsl */ `
           #include <color_fragment>
-          float crestMix = clamp(vWaveCrest * 0.42 + 0.1, 0.0, 0.52) * uCrestTint;
+          float crestMix = clamp(vWaveCrest * 0.36 + 0.06, 0.0, 0.42) * uCrestTint;
           float caustic = wwtpCaustic(vWaterXZ, uTime * (1.0 + uAerationBoost * 0.9)) * uSimActive;
           float fizzWave = sin(vWaterXZ.x * 27.0 + uTime * (7.2 + uAerationBoost * 9.0)) * cos(vWaterXZ.y * 29.0 - uTime * (6.4 + uAerationBoost * 8.5));
           float fizz = pow(clamp(fizzWave, 0.0, 1.0), 3.2 - uAerationBoost * 0.9) * uAerationGlow * (1.0 + uAerationBoost * 1.45) * uSimActive;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.98, 1.0), clamp(crestMix + caustic * 0.24 + fizz * 0.46, 0.0, 0.9));
-          diffuseColor.a = clamp(diffuseColor.a + caustic * 0.06 + fizz * 0.16, 0.0, 0.97);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.98, 1.0), clamp(crestMix * 0.72 + caustic * 0.18 + fizz * 0.42, 0.0, 0.85));
+          diffuseColor.a = clamp(diffuseColor.a + caustic * 0.05 + fizz * 0.15, 0.0, 0.97);
           `
         );
     };
@@ -731,9 +731,14 @@ export function buildTanks(mats: MaterialLibrary): TankBuildResult {
     rimPlaneGeo.rotateX(-Math.PI / 2);
     const rimGeo = new THREE.EdgesGeometry(rimPlaneGeo);
     rimPlaneGeo.dispose();
-    const isSludgeOrRaw = tank.id === 'T01-A' || tank.id === 'T01-B' || tank.id === 'T06';
+    const rimHex =
+      tank.id === 'T01-A' || tank.id === 'T01-B' || tank.id === 'T06'
+        ? 0xfde68a
+        : tank.id === 'T03' || tank.id === 'T04'
+          ? 0xfef08a
+          : 0xe0f2fe;
     const rimMat = new THREE.LineBasicMaterial({
-      color: isSludgeOrRaw ? 0xfef3c7 : 0xe0f2fe,
+      color: rimHex,
       transparent: true,
       opacity: 0.78,
     });
